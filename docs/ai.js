@@ -37,10 +37,10 @@ const rivals = (w, s, p) => { const o = new Set(); s.regions.forEach((g, i) => {
             o.add(q);
     } }); return o; };
 /** 이웃에 나보다 훨씬 크고, 이기는 데 필요한 땅의 40%를 넘긴 나라가 있는지 */
-const threatened = (w, s, me) => [...rivals(w, s, me)].some(q => lands(s, q) > lands(s, me) * 1.4 && lands(s, q) > w.size * RULES.winShare * .4);
+const threatened = (w, s, me) => [...rivals(w, s, me)].some(q => lands(s, q) > lands(s, me) * 1.4 && lands(s, q) > w.goal * .4);
 /** me가 you와 동맹하고 싶은 정도(0~1). 받아들일지는 이 확률로 정한다 */
 export function liking(w, s, me, you) {
-    const need = w.size * RULES.winShare, mine = rivals(w, s, me), theirs = rivals(w, s, you), big = lands(s, you) / need, top = Math.max(...s.players.filter(p => p.alive).map(p => lands(s, p.id))) === lands(s, me);
+    const need = w.goal, mine = rivals(w, s, me), theirs = rivals(w, s, you), big = lands(s, you) / need, top = Math.max(...s.players.filter(p => p.alive).map(p => lands(s, p.id))) === lands(s, me);
     let v = .35;
     if (mine.has(you))
         v += .15;
@@ -72,7 +72,7 @@ function answer(w, s, me) {
 }
 /** 동맹을 정리하거나 새로 찾는다 */
 export function parley(w, s, me) {
-    const need = w.size * RULES.winShare, pals = alliesOf(s, me), foes = rivals(w, s, me);
+    const need = w.goal, pals = alliesOf(s, me), foes = rivals(w, s, me);
     const danger = pals.find(q => lands(s, q) > need * .7), empty = s.regions.some((g, i) => g.owner === me && w.adj[i].some(e => s.regions[e.to].owner < 0));
     if (danger !== undefined) {
         breakPact(s, me, danger);

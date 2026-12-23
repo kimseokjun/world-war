@@ -2,7 +2,7 @@
 import { RULES, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, GenKind, General, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, citiesOf, foundCost, foundBlock, foundCity, dropCity, Strike, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, Battle, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, State, Stock, Res, March, MapDef, BuildingId, GameEvent, newGame, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
 import { LEVELS, askHelp, askJoin, runAI } from './ai.js';
 import { STEPS, newTutorial, tutorialWorld } from './tutorial.js';
-import { Globe, Mark, Mover, built, cityScale, plotSpots, samSpot, cloudSpots, hazeSprite, hazeAt, MAX_K, MIN_K } from './globe.js';
+import { Globe, Mark, Mover, built, cityScale, plotSpots, samSpot, cloudSpots, hazeSprite, hazeAt, MAX_K, swell, around, project } from './globe.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -14,15 +14,22 @@ const ro = (n: string) => { const c = (n.charCodeAt(n.length - 1) - 0xac00) % 28
 const jo = (n: string, a: string, b: string) => n + ((n.charCodeAt(n.length - 1) - 0xac00) % 28 ? a : b);
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const TERRAIN = { plain: '평지', forest: '숲', mountain: '산' };
-const COLORS = ['#e8432b', '#3478e5', '#2b2f86', '#2f9150', '#a9dcf2', '#8f5bd0', '#ee8fb8', '#f0b41f', '#8a6243', '#a3b13c', '#c9895a'];
+const COLORS = ['#e8432b', '#3478e5', '#2b2f86', '#2f9150', '#a9dcf2', '#8f5bd0', '#ee8fb8', '#f0b41f', '#8a6243', '#a3b13c', '#c9895a', '#12a594', '#b3205e', '#7a7f1c', '#ff8a5c', '#6fd08c', '#7b4b6b', '#c7b2ec', '#0f6d7a', '#d8c24a', '#a64b2a', '#5a6b3a', '#e39bd0', '#5f87ff'];
 const NEUTRAL = '#e4dbc1';
 const SAVE = 'civ-east-asia-3', STEP = 0.25;
 
-const map: MapDef = await (await fetch('map.json')).json();
-const whole = new World(map); let w = whole;   // 튜토리얼에선 한반도만 있는 작은 세계로 바꾼다
-const R = map.regions, paths = R.map(r => new Path2D(r.path)), land = new Path2D(map.land);
-const edges = map.edges.map(e => ({ ...e, p: new Path2D(e.path ?? '') }));
-const need = () => S?.duel ? w.size : Math.ceil(w.size * RULES.winShare);
+// 맵은 둘. 고른 맵의 것으로 아래 변수들을 통째로 바꿔 끼운다
+type MapId = 'east' | 'earth';
+interface Pack { id: MapId; map: MapDef; whole: World; paths: Path2D[]; land: Path2D; edges: (MapDef['edges'][number] & { p: Path2D })[]; glyphs: [number, number][][]; puffs: [number, number, number][][] }
+const FILES: Record<MapId, [string, string]> = { east: ['map.json', 'world.json'], earth: ['earth.json', 'earth_bg.json'] };
+const packs: Partial<Record<MapId, Promise<Pack>>> = {};
+const load = (id: MapId) => packs[id] ??= (async () => {
+  const q = await fetch(FILES[id][0]); if (!q.ok) throw Error('map ' + q.status); const map: MapDef = await q.json(), paths = map.regions.map(d => new Path2D(d.path));
+  return { id, map, whole: new World(map), paths, land: new Path2D(map.land), edges: map.edges.map(e => ({ ...e, p: new Path2D(e.path ?? '') })), glyphs: hillsOf(map, paths), puffs: [] };
+})().catch(e => { delete packs[id]; throw e; });
+let pack!: Pack, map!: MapDef, whole!: World, w!: World, R!: MapDef['regions'], paths!: Path2D[], land!: Path2D, edges!: Pack['edges'], glyphs!: Pack['glyphs'], puffs!: Pack['puffs'];
+function plug(p: Pack) { pack = p; ({ map, whole, paths, land, edges, glyphs, puffs } = p); w = whole; R = map.regions; project(map); seeKey = ''; }
+const need = () => S?.duel ? w.size : w.goal;
 
 let S: State | null = null, speed = 1, acc = 0, dragged = false, seen: GameEvent | undefined, ended = false;
 let sel = -1, from = -1, to = -1, sending = false, amount = 500, pick = -1, tab: 'army' | 'city' = 'army';
@@ -96,8 +103,10 @@ function look(x: number, y: number, k: number, px: number, py: number, smooth = 
   stir = performance.now();
   if (globe) globe.look(x, y, k, px, py, smooth && !calm); else { view.k = Math.min(7, k); view.x = px - x * view.k; view.y = py - y * view.k; } dirty = true;
 }
+const HOME: [number, number] = [1430, -330];   // 세계 맵을 펼칠 때 보는 곳(동아시아)
 function fit() {
   const [x0, y0, x1, y1] = map.box, left = small() ? 0 : 390, bottom = small() ? 300 : 0;
+  if (globe && map.rad) { const t = !$('title').hidden; globe.look(...HOME, t ? Math.min(W * 1.25, H) / 1550 : Math.min(W - left, H - bottom) / 1420, t ? W / 2 : left + (W - left) / 2, t ? H / 2 : (H - bottom) / 2 + (small() ? 20 : 0), false); dirty = true; return; }
   if (globe && !$('title').hidden) { globe.look((x0 + x1) / 2, (y0 + y1) / 2, Math.min(W * 1.25, H) / 3300, W / 2, H / 2, false); dirty = true; return; }
   look((x0 + x1) / 2, (y0 + y1) / 2, Math.min((W - left) / (x1 - x0), (H - bottom) / (y1 - y0)) * 0.97, left + (W - left) / 2, (H - bottom) / 2);
 }
@@ -108,17 +117,17 @@ function zoom(f: number, x = W / 2, y = H / 2) {
   stir = performance.now();
   looked = true;
   dirty = true; if (globe) { globe.zoom(f, x, y); return; }
-  const k = Math.max(0.25, Math.min(7, view.k * f)); view.x = x - (x - view.x) * k / view.k; view.y = y - (y - view.y) * k / view.k; view.k = k;
+  const k = Math.max(map.rad ? .08 : .25, Math.min(7, view.k * f)); view.x = x - (x - view.x) * k / view.k; view.y = y - (y - view.y) * k / view.k; view.k = k;
 }
 
 // 지형 그림(산, 나무) 위치를 구역 안에서 미리 뽑아 둔다
-const glyphs = R.map((d, i) => {
+const hillsOf = (map: MapDef, paths: Path2D[]) => map.regions.map((d, i) => {
   if (d.terrain === 'plain') return [];
   const out: [number, number][] = []; let a = i * 7919 + 13; const rnd = () => (a = a * 16807 % 2147483647) / 2147483647;
-  const big = Math.max(18, d.r * 2.1);
+  const f = map.rad ? Math.cosh(d.y / map.rad) : 1, big = Math.max(18, d.r * 2.1) * f;
   for (let t = 0; t < 90 && out.length < Math.min(12, 3 + d.r / 5); t++) {
     const x = d.x + (rnd() * 2 - 1) * big, y = d.y + (rnd() * 2 - 1) * big;
-    if (Math.hypot(x - d.x, (y - d.y) * 1.6) > Math.min(23, d.r * .85) && [[0, 0], [5, 0], [-5, 0], [0, -6], [0, 4]].every(([p, q]) => cx.isPointInPath(paths[i], x + p, y + q)) && out.every(o => Math.hypot(o[0] - x, o[1] - y) > 9)) out.push([x, y]);
+    if (Math.hypot(x - d.x, (y - d.y) * 1.6) > Math.min(23, d.r * .85) * f && [[0, 0], [5, 0], [-5, 0], [0, -6], [0, 4]].every(([p, q]) => cx.isPointInPath(paths[i], x + p, y + q)) && out.every(o => Math.hypot(o[0] - x, o[1] - y) > 9 * f)) out.push([x, y]);
   }
   return out.sort((p, q) => p[1] - q[1]);
 });
@@ -139,7 +148,7 @@ const short = (n: number) => n < 1000 ? String(Math.floor(n)) : n < 10000 ? (Mat
 /** 군단이 지금 지나는 구간의 길. 배는 바닷길을 따라 휜다 */
 function legPath(m: March): [number, number][] {
   const a = m.path[m.leg], b = m.path[m.leg + 1], A: [number, number] = [R[a].x, R[a].y], B: [number, number] = [R[b].x, R[b].y];
-  return !m.air && !w.adj[a].some(e => e.to === b) ? [A, ...(w.lane(a, b)?.pts ?? []), B] : [A, B];
+  const l = !m.air && !w.adj[a].some(e => e.to === b) ? w.lane(a, b)?.pts ?? [] : []; B[0] = w.wrap(B[0], (l.at(-1) ?? A)[0]); return [A, ...l, B];
 }
 function along(p: [number, number][], t: number): [number, number] {
   const l = p.slice(1).map((q, i) => Math.hypot(q[0] - p[i][0], q[1] - p[i][1])); let d = l.reduce((a, b) => a + b, 0) * Math.max(0, Math.min(1, t));
@@ -149,10 +158,10 @@ const marchT = (m: March) => 1 - Math.max(0, m.left) / m.legTime;
 const marchPos = (m: March): [number, number] => along(legPath(m), marchT(m));
 const liftH = (m: March, t: number) => Math.sin(Math.PI * Math.max(0, Math.min(1, t))) * Math.min(45, 14 + w.gap(m.path[m.leg], m.path[m.leg + 1]) * .16) + 3;
 const shotH = (gap: number, t: number) => Math.sin(Math.PI * Math.max(0, Math.min(1, t))) * Math.min(130, 24 + gap * .42) + 1;
-const strikeAt = (m: Strike, t: number): [number, number, number] => { const a = R[m.from], b = R[m.to]; return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, shotH(w.gap(m.from, m.to), t)]; };
+const strikeAt = (m: Strike, t: number): [number, number, number] => { const a = R[m.from], b = R[m.to]; return [a.x + (w.wrap(b.x, a.x) - a.x) * t, a.y + (b.y - a.y) * t, shotH(w.gap(m.from, m.to), t)]; };
 function movers(): Mover[] {
-  if (!S) return []; const o: Mover[] = [];
-  for (const m of S.marches) { const p = legPath(m), t = marchT(m), [x, y] = along(p, t), [nx, ny] = along(p, t + .02), e = w.adj[m.path[m.leg]].find(q => q.to === m.path[m.leg + 1]), end = t > .975;
+  if (!S) return []; const o: Mover[] = [], used = new Set<string>();   // 남의 군단이 같은 길에 줄지어 가면 하나로 묶어 그린다
+  for (const m of S.marches) { if (m.owner) { const k = [m.owner, m.path[m.leg], m.path[m.leg + 1], Math.floor(marchT(m) * 5)].join(); if (used.has(k)) continue; used.add(k); } const p = legPath(m), t = marchT(m), [x, y] = along(p, t), [nx, ny] = along(p, t + .02), e = w.adj[m.path[m.leg]].find(q => q.to === m.path[m.leg + 1]), end = t > .975;
     const [bx, by] = end ? along(p, t - .02) : [x, y], hx = end ? 2 * x - bx : nx, hy = end ? 2 * y - by : ny, kind = m.air ? 'plane' : !e || e.kind === 'sea' ? 'ship' : 'army';
     o.push({ kind, x, y, h: kind === 'plane' ? liftH(m, t) : kind === 'ship' ? 1 : 0, nx: hx, ny: hy, nh: kind === 'plane' ? liftH(m, t + .02) : 1, n: m.troops, owner: m.owner }); }
   for (const m of S.strikes) { const t = m.t / m.time, [x, y, h] = strikeAt(m, t), [nx, ny, nh] = strikeAt(m, t + .02); o.push({ kind: 'missile', x, y, h, nx, ny, nh, n: 0, owner: m.owner }); }
@@ -160,7 +169,7 @@ function movers(): Mover[] {
 }
 /** 구역 이름표 자리. 입체에서 건물이 커지면 가리지 않게 위로 비킨다. */
 function tag(i: number): [number, number, boolean] {
-  const d = R[i], [x, y, ok] = at(d.x, d.y); if (!globe) return [x, y, ok];
+  const d = R[i], [x, y, ok0] = at(d.x, d.y); if (!globe) return [x, y, ok0]; const ok = ok0 && (!map.rad || globe.facing(d.x, d.y) > .22);
   const q = cityScale(d.r) * globe.k; return [x, y - Math.min(H * .17, Math.max(0, q - 8) * 2.35), ok];
 }
 /** 숫자 칸을 펼칠 내 전투들. 서로 겹치면 규모가 큰 쪽만 펼치고 나머지는 아이콘으로 둔다 */
@@ -232,7 +241,7 @@ function drawAll() {
 }
 /** 땅 위에 그리는 원. 거리는 지도 좌표 */
 function ring(i: number, rad: number, line: string, fill: string, dash: number[] = []) {
-  const q: [number, number, boolean][] = []; for (let a = 0; a <= 64; a++) q.push(at(R[i].x + Math.cos(a / 32 * Math.PI) * rad, R[i].y + Math.sin(a / 32 * Math.PI) * rad));
+  const q: [number, number, boolean][] = []; for (let a = 0; a <= 64; a++) q.push(at(...around(R[i].x, R[i].y, rad, a / 32 * Math.PI)));
   cx.beginPath(); q.forEach(([x, y, ok], j) => ok && j && q[j - 1][2] ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.fillStyle = fill; cx.fill(); cx.setLineDash(dash); cx.strokeStyle = line; cx.lineWidth = 2; cx.stroke(); cx.setLineDash([]);
 }
 /** 사드 범위와 공항 사거리. 조준 중이면 상대 사드까지 보여 준다 */
@@ -253,7 +262,7 @@ const airOk = (i: number) => !!airAim && !!S && (!friend(S, 0, S.regions[i].owne
 function flights() {
   const now = performance.now(), spin = now / 700;
   const trail = (f: (t: number) => [number, number, number], t: number, back: number, c: string, lw: number) => { for (let i = 0; i < 14; i++) { const a = t - back * (1 - i / 14), b = t - back * (1 - (i + 1) / 14); if (b <= 0) continue; const p = at(...f(Math.max(0, a))), q = at(...f(b)); if (!p[2] || !q[2]) continue; cx.globalAlpha = (i + 1) / 15; cx.strokeStyle = c; cx.lineWidth = lw * (.3 + .7 * i / 14); cx.beginPath(); cx.moveTo(p[0], p[1]); cx.lineTo(q[0], q[1]); cx.stroke(); } cx.globalAlpha = 1; };
-  for (const m of S!.marches) if (m.air) { const a = R[m.path[0]], b = R[m.path[1]]; trail(t => [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, liftH(m, t)], marchT(m), .22, '#ffffff', 4); }
+  for (const m of S!.marches) if (m.air) { const a = R[m.path[0]], b = R[m.path[1]]; trail(t => [a.x + (w.wrap(b.x, a.x) - a.x) * t, a.y + (b.y - a.y) * t, liftH(m, t)], marchT(m), .22, '#ffffff', 4); }
   for (const m of S!.strikes) {
     const t = m.t / m.time, [x, y, ok] = at(R[m.to].x, R[m.to].y), hot = m.owner === 0 ? '#ffd23f' : S!.regions[m.to].owner === 0 ? '#ff3b2a' : '#ff9a3c';
     if (ok) {   // 떨어질 자리: 조여드는 조준원과 남은 시간
@@ -273,7 +282,6 @@ function flights() {
   }
 }
 let haze: HTMLCanvasElement | undefined;
-const puffs: [number, number, number][][] = [];
 function drawFlat(marks: Mark[]) {
   const k = view.k; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = '#17616f'; cx.fillRect(0, 0, W, H);
   cx.setTransform(k * dpr, 0, 0, k * dpr, view.x * dpr, view.y * dpr); cx.lineJoin = cx.lineCap = 'round';
@@ -313,11 +321,12 @@ function overlay(goals: ReturnType<typeof reachable> | null) {
     for (const m of S.marches) { if (m.air || !showMarch(m)) continue; const lp = legPath(m), t0 = marchT(m), rest: [number, number][] = [marchPos(m)]; for (let i = 1; i < 12; i++) if (lp.length > 2 && i / 12 > t0) rest.push(along(lp, i / 12)); line([...rest, ...m.path.slice(m.leg + 1).map(i => [R[i].x, R[i].y] as [number, number])], m.owner === 0 ? '#fff' : mix(color(m.owner), '#10262b', .3), m.owner === 0 ? 2.5 : 1.8); }
   }
   if (S) domes();
-  const plain = S && $('title').hidden ? declutter(goals) : null;
+  const plain = S && $('title').hidden ? declutter(goals) : null, names = new Set<number>();
+  if (!S && $('title').hidden) { const box: number[][] = []; for (const i of R.map((_, i) => i).sort((a, b) => +(b === pick) - +(a === pick) || R[b].r - R[a].r)) { const [x, y, ok] = tag(i), hw = R[i].name.length * 6 + 5; if (!ok || box.some(o => x - hw < o[2] && x + hw > o[0] && y - 10 < o[3] && y + 10 > o[1])) continue; box.push([x - hw, y - 10, x + hw, y + 10]); names.add(i); } }
   if ($('title').hidden) R.forEach((d, i) => {
     if (S && !w.live(i)) return; const [x, y, ok] = tag(i); if (!ok || x < -60 || y < -40 || x > W + 60 || y > H + 40) return;
     const room = d.r * k, g = S?.regions[i];
-    const nameOk = room > 17 || i === sel || i === to || i === pick;
+    const nameOk = (room > 17 || i === sel || i === to || i === pick) && (!!S || names.has(i));
     const war = g && battleAt(S!, i);
     if (plain && !plain.has(i)) { if (globe && g) plots(i); if (!war && g!.city) { cityDot(x, y, g!.owner); return; } if (!war && g!.owner === 0 && g!.troops >= 1) { cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(x, y, 5, 0, 7); cx.fill(); cx.fillStyle = mix(color(0), '#10262b', .3); cx.beginPath(); cx.arc(x, y, 3.4, 0, 7); cx.fill(); } return; }
     if (S && hid(i)) { if (nameOk) { const s = Math.min(15, Math.max(11, room * .45)); cx.font = `500 ${s}px 'IBM Plex Sans KR',sans-serif`; const nv = never(i); cx.lineWidth = 3; cx.strokeStyle = nv ? '#ffffff70' : '#10262b90'; cx.strokeText(d.name, x, y); cx.fillStyle = nv ? '#5f737ccc' : '#ffffffd8'; cx.fillText(d.name, x, y); if (g!.city) tower(x, y + s * 1.15, 4.5, '#ffffffe0'); } else if (g!.city) tower(x, y, 4.5, '#ffffffe0'); return; }
@@ -369,19 +378,20 @@ function overlay(goals: ReturnType<typeof reachable> | null) {
   for (let i = fx.length; i--;) { const f = fx[i], t = (now - f.t) / 900; if (t >= 1) { fx.splice(i, 1); continue; } const [fxX, fxY, ok] = at(R[f.r].x, R[f.r].y); if (!ok) continue; cx.globalAlpha = 1 - t; cx.strokeStyle = f.c; cx.lineWidth = 4 * (1 - t) + 1; cx.beginPath(); cx.arc(fxX, fxY, 10 + 34 * t, 0, 7); cx.stroke(); cx.globalAlpha = 1; }
 }
 /** 건물이 서 있는 화면 위치. 평면 지도에선 구역 가운데 */
-function site(i: number, id: BuildingId): [number, number, boolean] { const d = R[i], j = built(S!.regions[i]).indexOf(id), p = globe && j >= 0 ? plotSpots(d.r, Math.min(8, Math.max(slots(S!, i), built(S!.regions[i]).length)))[j] : undefined; return at(d.x + (p?.[0] ?? 0), d.y + (p?.[1] ?? 0)); }
+function site(i: number, id: BuildingId): [number, number, boolean] { const d = R[i], j = built(S!.regions[i]).indexOf(id), p = globe && j >= 0 ? plotSpots(d.r, Math.min(8, Math.max(slots(S!, i), built(S!.regions[i]).length)))[j] : undefined; const f = swell(d.y); return at(d.x + (p?.[0] ?? 0) * f, d.y + (p?.[1] ?? 0) * f); }
 /** 가까이서 보면 건물마다 이름과 레벨을, 내 땅의 빈칸엔 빈 터라고 적는다 */
 function plots(i: number) {
-  const d = R[i], q = cityScale(d.r) * K(), g = S!.regions[i]; if (q < 24 || !g.city) return;
+  const d = R[i], f = swell(d.y), q = cityScale(d.r) * K(), g = S!.regions[i]; if (q < 24 || !g.city) return;
   const ids = built(g), n = Math.min(8, Math.max(slots(S!, i), ids.length)), sp = plotSpots(d.r, n), size = Math.min(15, 9 + q * .07);
-  if (g.b.sam || g.job?.id === 'sam') { const [a, b] = samSpot(d.r), [x, y, ok] = at(d.x + a, d.y + b + cityScale(d.r) * .5); if (ok) pill(x, y, g.job?.id === 'sam' ? `사드 ${Math.ceil(g.job.left)}초` : label('sam', g.b.sam!), size, g.job?.id === 'sam' ? '#d99a1c' : SITE.sam, '#fff', '#ffffff'); }
+  if (g.b.sam || g.job?.id === 'sam') { const [a, b] = samSpot(d.r), [x, y, ok] = at(d.x + a * f, d.y + (b + cityScale(d.r) * .5) * f); if (ok) pill(x, y, g.job?.id === 'sam' ? `사드 ${Math.ceil(g.job.left)}초` : label('sam', g.b.sam!), size, g.job?.id === 'sam' ? '#d99a1c' : SITE.sam, '#fff', '#ffffff'); }
   sp.forEach(([a, b], j) => {
-    const [x, y, ok] = at(d.x + a, d.y + b + cityScale(d.r) * .62), id = ids[j]; if (!ok) return;
+    const [x, y, ok] = at(d.x + a * f, d.y + (b + cityScale(d.r) * .62) * f), id = ids[j]; if (!ok) return;
     if (!id) { if (g.owner === 0) pill(x, y, '빈 터', size - 1, '#fbfaf5b0', '#53666a'); return; }
     const job = g.job?.id === id ? g.job : null; pill(x, y, job ? `${BUILDINGS[id].name} ${Math.ceil(job.left)}초` : label(id, g.b[id]!), size, job ? '#d99a1c' : SITE[id], '#fff', '#ffffff');
   });
 }
-function line(p: number[][], c: string, lw: number) {
+function line(p0: number[][], c: string, lw: number) {
+  const p: number[][] = []; for (const [x, y] of p0) p.push([p.length ? w.wrap(x, p.at(-1)![0]) : x, y]);
   // 입체에선 땅 위를 따라가도록 잘게 나눠 그린다
   const q: [number, number, boolean][] = []; p.forEach(([x, y], i) => { if (!i) { q.push(at(x, y)); return; } const [a, b] = p[i - 1], n = globe ? Math.min(12, 1 + Math.floor(Math.hypot(x - a, y - b) / 25)) : 1; for (let j = 1; j <= n; j++) q.push(at(a + (x - a) * j / n, b + (y - b) * j / n)); });
   cx.strokeStyle = c; cx.lineWidth = lw; cx.setLineDash([7, 6]); cx.beginPath(); q.forEach(([x, y, ok], i) => i && ok && q[i - 1][2] ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); cx.setLineDash([]);
@@ -728,7 +738,7 @@ function refresh() {
   const c = RULES.eraCost[p.era]; $('bEra').hidden = !p.alive || c === undefined || p.stock.sci < c || S.winner >= 0; if (c !== undefined) put('bEra', `${ERAS[p.era + 1]} 시대로 발전`);
   $('bHire').hidden = !$('bEra').hidden || S.winner >= 0 || !p.alive || gens().length >= genCap(S, 0); put('bHire', '장군 뽑기');
   const cn = S.players.map(q => ({ q, n: 0 })); for (const g of S.regions) if (g.owner >= 0) cn[g.owner].n++;
-  cn.sort((a, b) => b.n - a.n); put('rankList', cn.filter(({ q }) => knows(q.id)).map(({ q, n }) => `<li class="${q.id === 0 ? 'me ' : ''}${q.alive ? '' : 'dead'}"><i style="background:${color(q.id)}"></i><span>${esc(q.name)} <small>${q.kind === 'minor' ? '소국' : ERAS[q.era]}</small>${q.id && relation(q.id) ? ` <em class="${allied(S!, 0, q.id) ? '' : 'off'}">${relation(q.id)}</em>` : ''}</span><span>${n}</span></li>`).join('')); const hiddenN = cn.filter(({ q }) => q.alive && !knows(q.id)).length; put('rankTip', S.duel ? '' : `${hiddenN ? `아직 못 만난 나라 ${hiddenN}곳<br>` : ''}동맹은 상대 땅을 눌러서 신청해`);
+  cn.sort((a, b) => b.n - a.n); put('rankList', cn.filter(({ q }) => knows(q.id) && (q.alive || !q.id)).map(({ q, n }) => `<li class="${q.id === 0 ? 'me ' : ''}${q.alive ? '' : 'dead'}"><i style="background:${color(q.id)}"></i><span>${esc(q.name)} <small>${q.kind === 'minor' ? '소국' : ERAS[q.era]}</small>${q.id && relation(q.id) ? ` <em class="${allied(S!, 0, q.id) ? '' : 'off'}">${relation(q.id)}</em>` : ''}</span><span>${n}</span></li>`).join('')); const hiddenN = cn.filter(({ q }) => q.alive && !knows(q.id)).length, gone = cn.filter(({ q }) => !q.alive && q.id).length; put('rankTip', S.duel ? '' : `${hiddenN ? `아직 못 만난 나라 ${hiddenN}곳<br>` : ''}${gone ? `멸망한 나라 ${gone}곳<br>` : ''}동맹은 상대 땅을 눌러서 신청해`);
   panel(); dock(); towns(); letter(); coach(); put('bPause', speed ? '정지' : '계속'); $('bPause').classList.toggle('go', !speed);
 }
 const realm = () => veil(realmAll);
@@ -778,17 +788,18 @@ function news(e: GameEvent) {
   else if (e.type === 'era') say(e.by === 0 ? `${ERAS[e.a]} 시대 개막! 전투력 +10%, 도시 한도 ${cityCap(S!, 0)}개` : `${nm(e.by)}, ${ERAS[e.a]} 시대 진입`, e.by === 0 ? 'g' : '');
   else if (e.type === 'built' && e.by === 0) say(`${r} ${label((Object.keys(BUILDINGS) as BuildingId[])[e.a], e.b)} 완공`);
   else if (e.type === 'dead') { say(knows(e.vs) ? `${nm(e.vs)} 멸망` : '못 만난 나라 하나가 멸망했어'); if (e.vs === 0) finish('나라가 멸망했어', `${clock(S!.t)} 동안 버텼어. 최대한 초반에 산이나 숲을 끼고 시작해 봐.`); }
-  else if (e.type === 'end') { if (e.by === 0) finish('동아시아 통일!', `${clock(S!.t)} 만에 ${e.a}구역을 차지했어. 점령 ${S!.players[0].taken}번, 상실 ${S!.players[0].lost}번.`); else if (!ended) finish(`${nm(e.by)}의 승리`, `${clock(S!.t)}에 ${e.a}구역을 차지했어.`); else say(`${nm(e.by)} 승리`); }
+  else if (e.type === 'end') { if (e.by === 0) finish(map.rad ? '세계 정복!' : '동아시아 통일!', `${clock(S!.t)} 만에 ${e.a}구역을 차지했어. 점령 ${S!.players[0].taken}번, 상실 ${S!.players[0].lost}번.`); else if (!ended) finish(`${nm(e.by)}의 승리`, `${clock(S!.t)}에 ${e.a}구역을 차지했어.`); else say(`${nm(e.by)} 승리`); }
 }
 function finish(t: string, p: string) {
-  if (S!.tut !== undefined) { const won = S!.players[0].alive; if (won) try { localStorage.setItem(TUT, '1'); } catch { /* 저장이 막힌 환경 */ } t = won ? '튜토리얼 완료!' : '다시 해보자'; p = won ? `${clock(S!.t)} 만에 한반도를 통일했어. 이제 싱글플레이에서 AI 7개국과 겨뤄 봐.` : '땅을 전부 빼앗겼어. 병력을 한 땅에 모아서 지키면 훨씬 쉬워.'; $('coach').hidden = true; }
+  if (S!.tut !== undefined) { const won = S!.players[0].alive; if (won) try { localStorage.setItem(TUT, '1'); } catch { /* 저장이 막힌 환경 */ } t = won ? '튜토리얼 완료!' : '다시 해보자'; p = won ? `${clock(S!.t)} 만에 한반도를 통일했어. 이제 싱글플레이에서 AI 나라들과 겨뤄 봐.` : '땅을 전부 빼앗겼어. 병력을 한 땅에 모아서 지키면 훨씬 쉬워.'; $('coach').hidden = true; }
   put('eNew', S!.tut === undefined ? '새 판 시작' : S!.players[0].alive ? '싱글플레이' : '튜토리얼 다시'); ended = true; $('eT').textContent = t; $('eP').textContent = p; $('eWatch').hidden = S!.winner >= 0; close(); $<HTMLDialogElement>('end').showModal(); store(); }
 
 // ── 저장 ──
 const dump = () => S ? { s: S, speed, ended } : null;
 function store() { if (S?.tut !== undefined) return; try { if (S && S.winner < 0 && !ended) localStorage.setItem(SAVE, JSON.stringify(dump())); else if (S) localStorage.removeItem(SAVE); } catch { /* 저장이 막힌 환경 */ } }
 type Saved = NonNullable<ReturnType<typeof dump>>;
-const valid = (d: any): d is Saved => d?.s?.v === 3 && d.s.regions?.length === R.length;
+const mapOf = (d: Saved): MapId => d.s.map === 'earth' ? 'earth' : 'east';
+const valid = (d: any): d is Saved => d?.s?.v === 3 && d.s.regions?.length === (d.s.map === 'earth' ? 176 : 65);
 let saved: Saved | null = null; try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); if (valid(d)) saved = d; } catch { /* 없음 */ }
 function begin(d: Saved, home = true) {
   tidy(d.s); d.s.battles ??= []; d.s.strikes ??= []; d.s.level ??= 1; d.s.pacts ??= []; d.s.truces ??= []; d.s.offers ??= []; joining = dipOf = openTown = -1; seeKey = ''; mineTab = 'army'; townKey = ''; d.s.players[0].generals = (d.s.players[0].generals ?? []).slice(0, RULES.generals);   // 장군이 셋이던 저장 파일은 첫 장군만 남긴다
@@ -806,7 +817,7 @@ function setup() {
   S = null; w = whole; document.body.classList.remove('tut'); $('coach').hidden = true; ended = false; dragMode = false; pick = -1; close(); document.querySelectorAll('dialog').forEach(d => d.close()); document.body.classList.remove('open');
   $('title').hidden = false; $('start').hidden = true; $('top').hidden = $('rank').hidden = $('mine').hidden = $('zHome').hidden = $('bEra').hidden = $('offer').hidden = $('bHire').hidden = $('dock').hidden = true;
   $('bTut').classList.toggle('go', !learned() && !saved); $('bStart').classList.toggle('go', learned() || !!saved);
-  $('bCont').hidden = !saved; if (saved) { const q = saved.s; put('bCont', `이어하기 <small>${esc(q.players[0].name)} · ${clock(q.t)} · ${q.regions.filter(g => g.owner === 0).length}구역</small>`); }
+  $('bCont').hidden = !saved; if (saved) { const q = saved.s; put('bCont', `이어하기 <small>${esc(q.players[0].name)} · ${clock(q.t)} · ${q.map === 'earth' ? '세계 ' : ''}${q.regions.filter(g => g.owner === 0).length}구역</small>`); }
   $('log').textContent = ''; fit();
 }
 // ── 튜토리얼 ──
@@ -815,7 +826,7 @@ const learned = () => { try { return !!localStorage.getItem(TUT); } catch { retu
 const step0 = () => S?.tut === undefined || ended ? undefined : STEPS[S.tut];
 /** 지금 단계에서 가리킬 땅. 없으면 -1 */
 function guide(): number { const id = step0()?.region; return id ? R.findIndex(d => d.id === id) : -1; }
-function tutorial() { looked = false; shown = -1; begin({ s: newTutorial(tutorialWorld(map)), speed: 1, ended: false }, false); const c = R[S!.players[0].capital]; look(c.x + 3, c.y + 9, small() ? 3.6 : 4.6, W * (small() ? .4 : .5), H * .54, false); looked = false; }
+async function tutorial() { if (!await swap('east')) return; looked = false; shown = -1; begin({ s: newTutorial(tutorialWorld(map)), speed: 1, ended: false }, false); const c = R[S!.players[0].capital]; look(c.x + 3, c.y + 9, small() ? 3.6 : 4.6, W * (small() ? .4 : .5), H * .54, false); looked = false; }
 function coach() {
   let st = step0(); $('coach').hidden = !st; if (!st) return; const of = (id: string) => S!.regions[R.findIndex(d => d.id === id)];
   if (shown === S!.tut && st.done(S!, of, { attack: dragMode, looked })) { S!.tut!++; st = step0()!; }
@@ -825,7 +836,7 @@ function coach() {
 }
 $('cNext').onclick = () => { looked = true; coach(); };
 /** 시작할 땅을 고르는 화면으로 */
-function choosing() { $('title').hidden = true; $('start').hidden = false; levels(); pick = -1; $<HTMLButtonElement>('bGo').disabled = true; put('pick', '지도에서 시작할 구역을 눌러줘.' + (saved ? '<br>새로 건국하면 저장된 판은 지워져.' : '')); fit(); }
+function choosing() { $('title').hidden = true; $('start').hidden = false; levels(); maps(); pick = -1; $<HTMLButtonElement>('bGo').disabled = true; put('pick', '지도에서 시작할 구역을 눌러줘.' + (saved ? '<br>새로 건국하면 저장된 판은 지워져.' : '')); fit(); }
 function leave(keep: boolean) { if (S?.tut !== undefined) { setup(); return; } if (keep && S && S.winner < 0 && !ended) { store(); saved = structuredClone(dump()); } else { saved = null; try { localStorage.removeItem(SAVE); } catch { /* 저장이 막힌 환경 */ } } setup(); }
 
 // ── 시작 화면 ──
@@ -837,8 +848,14 @@ $('bRand').onclick = () => { const o = R.map((_, i) => i).filter(i => w.adj[i].l
 $('bGo').onclick = () => { begin({ s: newGame(w, pick, $<HTMLInputElement>('nm').value.trim() || '새벽국', Math.floor(Math.random() * 2 ** 31)), speed: 1, ended: false }); S!.level = level; pick = -1; say('군단이 준비됐어. 공격모드를 켜고 옆 땅으로 끌어 봐'); if (genCap(S!, 0)) recruit(); };
 /** 난이도 고르기. 시작 화면과 메뉴가 같이 쓴다 */
 let level = 1; try { const v = localStorage.getItem('civ-level'); if (v !== null && LEVELS[+v]) level = +v; } catch { /* 저장이 막힌 환경 */ }
-function levels() { document.querySelectorAll<HTMLElement>('.lv').forEach(e => { const now = S?.level ?? level; e.innerHTML = `<span>AI 난이도</span><div class="row">${LEVELS.map((l, i) => `<button data-l="${i}" aria-pressed="${i === now}">${l.name}</button>`).join('')}</div><small>${LEVELS[now].text}</small>`; e.querySelectorAll<HTMLElement>('[data-l]').forEach(b => b.onclick = () => { level = +b.dataset.l!; if (S) S.level = level; try { localStorage.setItem('civ-level', String(level)); } catch { /* 저장이 막힌 환경 */ } levels(); }); }); }
-$('bCont').onclick = () => saved && begin({ ...saved, speed: 0 });
+function levels() { document.querySelectorAll<HTMLElement>('[data-lv]').forEach(e => { const now = S?.level ?? level; e.innerHTML = `<span>AI 난이도</span><div class="row">${LEVELS.map((l, i) => `<button data-l="${i}" aria-pressed="${i === now}">${l.name}</button>`).join('')}</div><small>${LEVELS[now].text.replace(/병력 생산은.*/, w.aiMen[now] === 1 ? '병력 생산은 너와 같아' : `병력 생산은 너의 ${Math.round(w.aiMen[now] * 100)}%`)}</small>`; e.querySelectorAll<HTMLElement>('[data-l]').forEach(b => b.onclick = () => { level = +b.dataset.l!; if (S) S.level = level; try { localStorage.setItem('civ-level', String(level)); } catch { /* 저장이 막힌 환경 */ } levels(); }); }); }
+$('bCont').onclick = async () => { const d = saved; if (d && await swap(mapOf(d))) begin({ ...d, speed: 0 }); };
+/** 맵 고르기. 처음 고를 때만 지도를 내려받는다 */
+const MAPS: [MapId, string, string][] = [['east', '동아시아', '65구역에 나라 11개. 60%를 차지하면 이기는 짧은 판이야'], ['earth', '세계', '176구역에 나라 20개. 35%를 차지하면 이기는 긴 판이야']];
+function maps(wait?: MapId) {
+  const now = wait ?? pack.id, e = $('maps'); e.innerHTML = `<span>맵</span><div class="row">${MAPS.map(([id, n]) => `<button data-map="${id}" aria-pressed="${id === now}">${n}</button>`).join('')}</div><small>${wait ? '지도를 불러오는 중이야' : MAPS.find(m => m[0] === now)![2]}</small>`;
+  e.querySelectorAll<HTMLElement>('[data-map]').forEach(b => b.onclick = async () => { const id = b.dataset.map as MapId; if (id === pack.id || wait) return; pick = -1; $<HTMLButtonElement>('bGo').disabled = $<HTMLButtonElement>('bRand').disabled = true; maps(id); const ok = await swap(id); levels(); if (ok) try { localStorage.setItem(MAPKEY, id); } catch { /* 저장이 막힌 환경 */ } $<HTMLButtonElement>('bRand').disabled = false; if (!S) { choosing(); } });
+}
 const modal = (id: string) => $<HTMLDialogElement>(id);
 $('bStart').onclick = choosing; $('bTut').onclick = tutorial; $('bBack').onclick = setup;
 $('bHelp').onclick = () => modal('help').showModal();
@@ -944,24 +961,35 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--th', `${$
 new ResizeObserver(() => document.documentElement.style.setProperty('--ch', `${$('coach').offsetHeight}px`)).observe($('coach'));
 new ResizeObserver(() => document.documentElement.style.setProperty('--dh', `${$('dock').offsetHeight}px`)).observe($('dock'));
 // ── 입체 지도. 불러오는 동안은 평면으로 시작하고, 안 되는 기기에선 평면으로 남는다. ──
-const VIEW = 'civ-view'; let kit: Promise<[any, number[][][]]> | null = null;
+const VIEW = 'civ-view'; let kit: Promise<any> | null = null; const backs: Partial<Record<MapId, Promise<number[][][]>>> = {};
 const flatMode = () => { try { return localStorage.getItem(VIEW) === 'flat'; } catch { return false; } };
+/** 지구본을 지금 맵으로 새로 세운다. 기다리는 사이 맵이 바뀌었으면 그만둔다 */
+async function raise() {
+  const p = pack;
+  // @ts-ignore 라이브러리는 타입 없이 쓴다
+  kit ??= import('./three.module.min.js'); backs[p.id] ??= fetch(FILES[p.id][1]).then(q => q.json());
+  const three = await kit, back = await backs[p.id]!; if (pack !== p || globe) return;
+  const c = document.createElement('canvas'); c.id = 'globe'; $('globe').replaceWith(c);
+  const g = new Globe(three, c, map, back, glyphs); g.low = low; g.resize(W, H, dpr); globe = g;
+  c.addEventListener('webglcontextlost', () => { if (globe === g) { setView(false, false); say('입체 지도를 그릴 수 없어서 평면으로 바꿨어'); } });
+}
+function sink() { const old = globe; globe = null; old?.dispose(); $('globe').hidden = true; }
+/** 다른 맵으로 갈아 끼운다. 못 불러오면 지금 맵에 그대로 있는다 */
+async function swap(id: MapId): Promise<boolean> {
+  if (pack.id === id) return true; let p: Pack; try { p = await load(id); } catch (e) { console.error(e); say('지도를 불러오지 못했어. 잠시 뒤에 다시 눌러 줘', 'b'); return false; }
+  const solid = !!globe; S = null; sink(); plug(p); fx.length = booms.length = 0; dirty = true; if (solid) await setView(true, false); else fit(); return true;
+}
 async function setView(solid: boolean, keep = true) {
   if (keep) try { localStorage.setItem(VIEW, solid ? 'globe' : 'flat'); } catch { /* 저장이 막힌 환경 */ }
-  const home = S ? S.players[0].capital : -1, old = globe;
-  if (!solid) { globe = null; old?.dispose(); $('globe').hidden = true; }
-  else if (!globe) try {
-    // @ts-ignore 라이브러리는 타입 없이 쓴다
-    kit ??= Promise.all([import('./three.module.min.js'), fetch('world.json').then(q => q.json())]) as Promise<[any, number[][][]]>;
-    const [three, world] = await kit, c = document.createElement('canvas'); c.id = 'globe'; $('globe').replaceWith(c);
-    const g = new Globe(three, c, map, world, glyphs); g.low = low; g.resize(W, H, dpr); globe = g;
-    c.addEventListener('webglcontextlost', () => { if (globe === g) { setView(false, false); say('입체 지도를 그릴 수 없어서 평면으로 바꿨어'); } });
-  } catch (e) { console.error(e); globe = null; $('globe').hidden = true; if (keep) say('이 기기에선 입체 지도를 쓸 수 없어', 'b'); }
+  if (!solid) sink();
+  else if (!globe) try { await raise(); } catch (e) { console.error(e); kit = null; delete backs[pack.id]; sink(); if (keep) say('이 기기에선 입체 지도를 쓸 수 없어', 'b'); }
   document.body.classList.toggle('solid', !!globe); put('mView', globe ? '평면 지도로 보기' : '입체 지도로 보기');
-  if (home >= 0) centre(home, near(home)); else fit(); dirty = true;
+  const home = S ? S.players[0].capital : -1; if (home >= 0) centre(home, near(home)); else fit(); dirty = true;
 }
 $('mView').onclick = async () => { modal('menu').close(); await setView(!globe); };
+const MAPKEY = 'civ-map'; const lastMap = (): MapId => { try { return localStorage.getItem(MAPKEY) === 'earth' ? 'earth' : 'east'; } catch { return 'east'; } };
+try { plug(await load(lastMap())); } catch { plug(await load('east')); }
 resize(); setup(); if (!flatMode()) setView(true, false); document.fonts?.ready.then(() => dirty = true);
 const hot = (window as any).claude?.hot; hot?.snapshot(dump);
-const boot = (d: any) => { if (valid(d)) begin(d); requestAnimationFrame(loop); };
+const boot = async (d: any) => { if (valid(d) && await swap(mapOf(d))) begin(d); requestAnimationFrame(loop); };
 hot?.ready ? hot.ready(boot) : boot(hot?.data);

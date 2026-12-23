@@ -1,13 +1,41 @@
 // 입체 지구본. 게임 상태를 읽어 그리기만 하고, 규칙은 전혀 모른다.
 // 길이 단위는 지도 좌표 1과 같다(지구 반지름 1450).
 import { BUILDINGS } from './engine.js';
-const RAD = 1450, TOP = 3.2, FOV = 38, D2R = Math.PI / 180;
-export const MAX_K = 16, MIN_K = .1;
-// ── 지도 좌표(람베르트 도법) ↔ 경위도 ──
-const [n1, n2, p0, l0] = [28, 48, 36, 122].map(d => d * D2R), tq = (p) => Math.tan(Math.PI / 4 + p / 2);
+const TOP = 3.2, FOV = 38, D2R = Math.PI / 180;
+export const MAX_K = 16;
+const MIN_K = .1;
+// ── 지도 좌표 ↔ 경위도. 동아시아는 람베르트 도법, 세계는 메르카토르 도법이고 반지름도 다르다 ──
+let RAD = 1450, merc = false;
+export function project(m) { merc = !!m.rad; RAD = m.rad ?? 1450; }
+/** 가장 멀리 물러났을 때의 배율 */
+export const minK = () => MIN_K * 1450 / RAD;
+/** 그 자리에서 지도 좌표가 실제보다 몇 배로 늘어나 있는지 */
+export const swell = (y) => merc ? Math.cosh(y / RAD) : 1;
+const [n1, n2, p0, l0] = [28, 48, 36, 122].map(d => d * D2R), tq = (p) => Math.tan(Math.PI / 4 + p / 2), SEAM = -169.5 * D2R;
 const N = Math.log(Math.cos(n1) / Math.cos(n2)) / Math.log(tq(n2) / tq(n1)), C = Math.cos(n1) * tq(n1) ** N / N, R0 = C / tq(p0) ** N;
-export function toMap(lon, lat) { let d = lon - l0; d = Math.atan2(Math.sin(d), Math.cos(d)); const r = C / tq(lat) ** N, t = N * d; return [RAD * r * Math.sin(t), -RAD * (R0 - r * Math.cos(t))]; }
-export function toGeo(x, y) { const a = x / RAD, b = R0 + y / RAD, r = Math.hypot(a, b); return [l0 + Math.atan2(a, b) / N, 2 * Math.atan((C / r) ** (1 / N)) - Math.PI / 2]; }
+export function toMap(lon, lat) {
+    if (merc) {
+        const l = lon - Math.floor((lon - SEAM) / (2 * Math.PI)) * 2 * Math.PI;
+        return [RAD * l, -RAD * Math.log(tq(Math.max(-1.5, Math.min(1.5, lat))))];
+    }
+    let d = lon - l0;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const r = C / tq(lat) ** N, t = N * d;
+    return [RAD * r * Math.sin(t), -RAD * (R0 - r * Math.cos(t))];
+}
+export function toGeo(x, y) {
+    if (merc)
+        return [x / RAD, 2 * Math.atan(Math.exp(-y / RAD)) - Math.PI / 2];
+    const a = x / RAD, b = R0 + y / RAD, r = Math.hypot(a, b);
+    return [l0 + Math.atan2(a, b) / N, 2 * Math.atan((C / r) ** (1 / N)) - Math.PI / 2];
+}
+/** 한 점에서 거리 d만큼 떨어진 원 위의 점. 각도 0은 동쪽 */
+export function around(x, y, d, a) {
+    if (!merc)
+        return [x + Math.cos(a) * d, y + Math.sin(a) * d];
+    const [lon, lat] = toGeo(x, y), q = d / RAD, z = Math.PI / 2 + a, la = Math.asin(Math.sin(lat) * Math.cos(q) + Math.cos(lat) * Math.sin(q) * Math.cos(z)), dl = Math.atan2(Math.sin(z) * Math.sin(q) * Math.cos(lat), Math.cos(q) - Math.sin(lat) * Math.sin(la));
+    return [x + dl * RAD, -RAD * Math.log(tq(Math.max(-1.5, Math.min(1.5, la))))];
+}
 const vec = (lon, lat, r = 1) => [r * Math.cos(lat) * Math.sin(lon), r * Math.sin(lat), r * Math.cos(lat) * Math.cos(lon)];
 const at = (x, y, h = 0) => { const [a, b] = toGeo(x, y); return vec(a, b, RAD + h); };
 export const cityScale = (r) => Math.min(12, Math.max(1.8, r * .62));
@@ -29,7 +57,7 @@ export function cloudSpots(path) {
         for (let i = 0, j = q.length - 1; i < q.length; j = i++)
             if (q[i][1] > y !== q[j][1] > y && x < (q[j][0] - q[i][0]) * (y - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0])
                 c = !c; return c; };
-    const g = Math.max(4.6, Math.min(15, Math.sqrt((x1 - x0) * (y1 - y0)) / 4.2));
+    const f = swell((y0 + y1) / 2), g = Math.max(4.6, Math.min(15 * f, Math.sqrt((x1 - x0) * (y1 - y0)) / 4.2));
     let n = Math.round(x0 * 7 + y0 * 13) & 0xffff;
     const rnd = () => (n = (n * 16807 + 11) % 2147483647) / 2147483647;
     for (let y = y0 + g * .3, row = 0; y < y1 + g * .3; y += g * .82, row++)
@@ -65,6 +93,7 @@ export class Globe {
     k = .3;
     w = 1;
     h = 1;
+    top = MIN_K;
     three;
     gl;
     scene;
@@ -89,6 +118,8 @@ export class Globe {
     constructor(three, canvas, map, world, hills) {
         this.map = map;
         this.hills = hills;
+        project(map);
+        this.top = minK();
         this.three = three;
         const T = three;
         this.gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
@@ -284,8 +315,8 @@ export class Globe {
     }
     buildNature() {
         const T = this.three, cone = (r, h, y, s = 5, x = 0, z = 0) => new T.ConeGeometry(r, h, s).translate(x, y + h / 2, z);
-        const peak = this.kind('peak', [[cone(1, 1.7, 0, 6), '#a9a593'], [cone(.42, .72, .99, 6), '#ffffff'], [cone(.62, 1, 0, 5, .75, .35), '#96937f']], 700);
-        const tree = this.kind('tree', [[new T.CylinderGeometry(.09, .12, .4, 5).translate(0, .2, 0), '#6b4a2f'], [cone(.42, .75, .3, 6), '#2f6f46'], [cone(.32, .6, .72, 6), '#3b8455']], 2600);
+        const peak = this.kind('peak', [[cone(1, 1.7, 0, 6), '#a9a593'], [cone(.42, .72, .99, 6), '#ffffff'], [cone(.62, 1, 0, 5, .75, .35), '#96937f']], 1100);
+        const tree = this.kind('tree', [[new T.CylinderGeometry(.09, .12, .4, 5).translate(0, .2, 0), '#6b4a2f'], [cone(.42, .75, .3, 6), '#2f6f46'], [cone(.32, .6, .72, 6), '#3b8455']], 5200);
         let a = 7;
         const rnd = () => (a = a * 16807 % 2147483647) / 2147483647;
         const P = [], Q = [];
@@ -294,9 +325,9 @@ export class Globe {
             if (d.terrain === 'mountain')
                 P.push(this.stand(x, y, (4 + rnd() * 2.6) * s, TOP, rnd() * 6, (4.2 + rnd() * 3.6) * s));
             else
-                for (let j = 0; j < 6; j++) {
+                for (let j = 0; j < (merc ? 3 : 6); j++) {
                     const g = (1.7 + rnd() * 1.3) * s;
-                    Q.push(this.stand(x + (rnd() - .5) * 8 * s, y + (rnd() - .5) * 7 * s, g * 1.2, TOP, rnd() * 6, g * 1.5));
+                    Q.push(this.stand(x + (rnd() - .5) * 8 * s * swell(y), y + (rnd() - .5) * 7 * s * swell(y), g * 1.2, TOP, rnd() * 6, g * 1.5));
                 }
         }));
         for (const [m, l] of [[peak, P], [tree, Q]]) {
@@ -330,7 +361,7 @@ export class Globe {
         this.kind('plane', [[new T.CylinderGeometry(.09, .07, .8, 9).rotateZ(-Math.PI / 2), '#ffffff'], [new T.SphereGeometry(.09, 9, 6).translate(.4, 0, 0), '#dfe9ee'], [new T.ConeGeometry(.07, .22, 9).rotateZ(Math.PI / 2).translate(-.5, 0, 0), '#ffffff'], [box(.2, .025, 1.1, .06, .02, 0), '#e4ebee'], [box(.12, .02, .4, -.46, .02, 0), '#e4ebee'], [box(.14, .2, .02, -.48, .03, 0), '#ffffff'], ...[-.32, .32].map(z => [new T.CylinderGeometry(.05, .05, .2, 8).rotateZ(Math.PI / 2).translate(.12, -.04, z), '#4a555b'])], 60);
         this.kind('missile', [[new T.CylinderGeometry(.08, .08, .7, 9).rotateZ(-Math.PI / 2), '#f4f6f6'], [new T.ConeGeometry(.08, .22, 9).rotateZ(-Math.PI / 2).translate(.46, 0, 0), '#ff4a34'], [box(.16, .02, .36, -.3, -.01, 0), '#5b666b'], [box(.16, .36, .02, -.3, -.18, 0), '#5b666b'], [new T.ConeGeometry(.08, .4, 8).rotateZ(Math.PI / 2).translate(-.54, 0, 0), '#ffb23e'], [new T.ConeGeometry(.045, .22, 8).rotateZ(Math.PI / 2).translate(-.46, 0, 0), '#fff3c4']], 60);
         // 안개: 땅에 눕힌 부드러운 조각들. 깊이를 보지 않으므로 지구 뒤편은 직접 숨긴다
-        const flat = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), most = 2600;
+        const flat = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), most = 4200;
         flat.setAttribute('al', new T.InstancedBufferAttribute(new Float32Array(most), 1));
         this.haze = new T.InstancedMesh(flat, new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { map: { value: new T.CanvasTexture(hazeSprite()) }, t: { value: 0 } },
             vertexShader: 'attribute float al; varying vec2 u; varying float a; uniform float t; void main(){ u = uv; vec4 o = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float p = dot(o.xyz, vec3(0.07, 0.11, 0.05)); vec3 q = position + vec3(sin(t * 0.22 + p) * 0.09, 0.0, cos(t * 0.17 + p * 1.7) * 0.09); vec4 w = instanceMatrix * vec4(q * (1.0 + 0.09 * sin(t * 0.3 + p * 2.0)), 1.0); a = al * smoothstep(0.02, 0.22, dot(normalize(cameraPosition - o.xyz), normalize(o.xyz))); gl_Position = projectionMatrix * viewMatrix * w; }',
@@ -339,12 +370,12 @@ export class Globe {
         this.haze.frustumCulled = false;
         this.haze.renderOrder = 1;
         this.scene.add(this.haze);
-        this.kind('house', [[box(.3, .2, .24, -.24, 0, .1), wall], [roof(.36, .15, .3, -.24, .2, .1), '#a5583c'], [box(.26, .26, .26, .14, 0, -.12), '#e9dcc2'], [roof(.32, .16, .32, .14, .26, -.12), '#7c6a5a'], [box(.22, .16, .2, .26, 0, .26), wall], [roof(.28, .12, .26, .26, .16, .26), '#b56a45'], [box(.2, .18, .2, -.1, 0, -.3), wall], [roof(.26, .12, .26, -.1, .18, -.3), '#8a5a44']], n);
+        this.kind('house', [[box(.3, .2, .24, -.24, 0, .1), wall], [roof(.36, .15, .3, -.24, .2, .1), '#a5583c'], [box(.26, .26, .26, .14, 0, -.12), '#e9dcc2'], [roof(.32, .16, .32, .14, .26, -.12), '#7c6a5a'], [box(.22, .16, .2, .26, 0, .26), wall], [roof(.28, .12, .26, .26, .16, .26), '#b56a45'], [box(.2, .18, .2, -.1, 0, -.3), wall], [roof(.26, .12, .26, -.1, .18, -.3), '#8a5a44']], n * 3);
         this.kind('palace', [[box(1.1, .1, 1.1), '#a9aeab'], ...[[-.46, -.46], [.46, -.46], [-.46, .46], [.46, .46]].flatMap(([x, z]) => [[cyl(.12, .13, .52, 8, x, .1, z), '#c9cdc9'], [new T.ConeGeometry(.17, .22, 8).translate(x, .73, z), '#e0a81e']]), [box(.6, .46, .6, 0, .1), '#f6efdf'], [hip(.86, .2, 0, .56, 0, .4), '#e0a81e'], [box(.36, .26, .36, 0, .74), '#f6efdf'], [hip(.6, .34, 0, 1, 0), '#ffc93c'], [cyl(.02, .02, .34, 5, 0, 1.28, 0), dark], [box(.24, .14, .02, .13, 1.46, 0), '#e8432b']], n);
         this.kind('plot', [[box(.94, .05, .94), '#cdbd97'], [box(.8, .06, .8), '#b5a27a'], ...[[-.42, -.42], [.42, -.42], [-.42, .42], [.42, .42]].map(([x, z]) => [box(.06, .2, .06, x, 0, z), wood])], n * 4);
         this.kind('frame', [...[[-.46, -.46], [.46, -.46], [-.46, .46], [.46, .46]].map(([x, z]) => [box(.05, .9, .05, x, 0, z), '#d99a1c']), ...[.4, .86].flatMap(y => [[box(.96, .04, .04, 0, y, .46), '#d99a1c'], [box(.96, .04, .04, 0, y, -.46), '#d99a1c'], [box(.04, .04, .96, .46, y, 0), '#d99a1c'], [box(.04, .04, .96, -.46, y, 0), '#d99a1c']])], n);
         const pawn = (x, z) => [[new T.CylinderGeometry(.07, .15, .36, 5, 1, true).translate(x, .18, z), '#ffffff'], [new T.SphereGeometry(.1, 6, 4).translate(x, .43, z), '#f3d2ae'], [new T.ConeGeometry(.12, .1, 5).translate(x, .54, z), '#ffffff'], [cyl(.013, .013, .7, 3, x + .14, 0, z + .05), '#dddddd']];
-        this.kind('army', [...pawn(0, .12), ...pawn(-.26, -.1), ...pawn(.26, -.1)], 260);
+        this.kind('army', [...pawn(0, .12), ...pawn(-.26, -.1), ...pawn(.26, -.1)], 460);
     }
     // ── 상태 반영 ──
     sync(S, colour, frontOf, nation, marks, movers, slotsOf, live, fog) {
@@ -377,10 +408,15 @@ export class Globe {
         const cnt = { army: 0, ship: 0, plane: 0, missile: 0 };
         const put = (id, m, o) => { const q = this.kinds.get(id); if (cnt[id] >= q.instanceMatrix.count)
             return; q.setMatrixAt(cnt[id], m); q.setColorAt(cnt[id]++, c.set(nation(o))); };
+        // 지구 뒤편과 화면 밖은 아예 그리지 않는다
+        const seen = (x, y) => { const [a, b, ok] = this.project(x, y), z = 30 + 14 * this.k; return ok && a > -z && b > -z && a < this.w + z && b < this.h + z; };
         if (S)
-            S.regions.forEach((g, i) => { if (g.owner < 0 || g.troops < 1 || this.low && this.k < 1)
-                return; const d = this.map.regions[i], q = cityScale(d.r); put('army', this.stand(d.x, d.y + q * .5, q * (.75 + Math.min(.5, g.troops / 6000))), g.owner); });
+            S.regions.forEach((g, i) => { if (g.owner < 0 || g.troops < 1 || this.k < (this.low ? 1 : .5))
+                return; const d = this.map.regions[i]; if (!seen(d.x, d.y))
+                return; const q = cityScale(d.r); put('army', this.stand(d.x, d.y + q * .5 * swell(d.y), q * (.75 + Math.min(.5, g.troops / 6000))), g.owner); });
         for (const m of movers) {
+            if (m.kind !== 'missile' && !seen(m.x, m.y))
+                continue;
             const big = 1 + Math.min(.5, m.n / 5000);
             if (m.kind === 'army')
                 put('army', this.stand(m.x, m.y, Math.max(4.2, 15 / this.k) * big), m.owner);
@@ -405,7 +441,7 @@ export class Globe {
         let n = 0;
         lv.forEach((f, i) => { if (!f)
             return; (this.puffs[i] ??= cloudSpots(this.map.regions[i].path)).forEach(([x, y, z], j) => { if (n >= m.instanceMatrix.count || this.low && j % 2)
-            return; const thin = this.low ? 1.45 : 1; al.array[n] = Math.min(1, hazeAt(x, y) * (f === 2 ? 1 : .36) * thin); m.setMatrixAt(n++, this.stand(x, y, z * 3.3, TOP + 1, j * 2.4 % 6.28)); }); });
+            return; const thin = this.low ? 1.45 : 1; al.array[n] = Math.min(1, hazeAt(x, y) * (f === 2 ? 1 : .36) * thin); m.setMatrixAt(n++, this.stand(x, y, z * 3.3 / swell(y), TOP + 1, j * 2.4 % 6.28)); }); });
         m.count = n;
         m.instanceMatrix.needsUpdate = al.needsUpdate = true;
     }
@@ -420,22 +456,22 @@ export class Globe {
         this.map.regions.forEach((d, i) => {
             if (!live(i) || fog(i) === 2)
                 return;
-            const q = cityScale(d.r), g = S?.regions[i];
+            const q = cityScale(d.r), f = swell(d.y), g = S?.regions[i];
             const small = !g?.city;
-            add(caps.has(i) ? 'palace' : 'house', this.stand(d.x, d.y - q * (small ? .25 : .6), q * (caps.has(i) ? 1.05 : small ? .7 : 1.1)));
+            add(caps.has(i) ? 'palace' : 'house', this.stand(d.x, d.y - q * f * (small ? .25 : .6), q * (caps.has(i) ? 1.05 : small ? .7 : 1.1)));
             if (!g || small)
                 return;
             if (!caps.has(i)) {
-                add('house', this.stand(d.x - q * .5, d.y - q * .95, q * .8, TOP, .8));
-                add('house', this.stand(d.x + q * .45, d.y - q * 1.05, q * .75, TOP, 2.1));
+                add('house', this.stand(d.x - q * f * .5, d.y - q * f * .95, q * .8, TOP, .8));
+                add('house', this.stand(d.x + q * f * .45, d.y - q * f * 1.05, q * .75, TOP, 2.1));
             }
             const spots = plotSpots(d.r, Math.min(8, Math.max(2, slotsOf(i), built(g).length))), ids = built(g), sj = g.job?.id === 'sam' && !g.b.sam ? g.job : null;
             if (g.b.sam || sj) {
                 const [a, b] = samSpot(d.r), z = q * .9;
-                add('sam', this.stand(d.x + a, d.y + b, z, TOP, 0, sj ? z * Math.max(.08, 1 - sj.left / sj.time) : z));
+                add('sam', this.stand(d.x + a * f, d.y + b * f, z, TOP, 0, sj ? z * Math.max(.08, 1 - sj.left / sj.time) : z));
             }
             spots.forEach(([a, b], j) => {
-                const x = d.x + a, y = d.y + b, id = ids[j];
+                const x = d.x + a * f, y = d.y + b * f, id = ids[j];
                 add('plot', this.stand(x, y, q));
                 if (!id)
                     return;
@@ -482,6 +518,8 @@ export class Globe {
     v;
     /** 지도 좌표 → 화면. 지구 뒤편이면 셋째 값이 false */
     project(x, y, h = TOP) { return this.screen(at(x, y, h)); }
+    /** 지구 가장자리로 갈수록 0에 가까워진다 */
+    facing(x, y) { const p = at(x, y, TOP), d = this.eye.map((v, i) => v - p[i]); return (d[0] * p[0] + d[1] * p[1] + d[2] * p[2]) / Math.hypot(...d) / RAD; }
     screen(p) { const d = this.eye.map((v, i) => v - p[i]), front = d[0] * p[0] + d[1] * p[1] + d[2] * p[2] > 0; this.v.set(...p).project(this.cam); return [(this.v.x + 1) / 2 * this.w, (1 - this.v.y) / 2 * this.h, front]; }
     geo(px, py) {
         this.v.set(px / this.w * 2 - 1, 1 - py / this.h * 2, .5).unproject(this.cam);
@@ -505,7 +543,7 @@ export class Globe {
     zoom(f, px, py) {
         this.fly = null;
         const g = this.geo(px, py);
-        this.k = Math.max(MIN_K, Math.min(MAX_K, this.k * f));
+        this.k = Math.max(this.top, Math.min(MAX_K, this.k * f));
         this.aim();
         if (g && this.k > .22)
             this.pin(g, px, py);
@@ -518,7 +556,7 @@ export class Globe {
     /** 지도의 한 점이 화면의 (px, py)에 오도록 본다. smooth면 날아간다. */
     look(x, y, k, px, py, smooth) {
         const a = [this.lon, this.lat, this.k], g = toGeo(x, y);
-        this.k = Math.max(MIN_K, Math.min(MAX_K, k));
+        this.k = Math.max(this.top, Math.min(MAX_K, k));
         [this.lon, this.lat] = g;
         this.aim();
         this.pin(g, px, py);
@@ -558,7 +596,7 @@ export class Globe {
         this.haze.material.uniforms.t.value = performance.now() / 1000 % 10000;
         this.gl.render(this.scene, this.cam);
     }
-    dispose() { this.gl.dispose(); }
+    dispose() { this.scene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); this.gl.dispose(); this.gl.forceContextLoss(); }
 }
 /** 건물이 놓이는 순서. 짓는 중인 새 건물은 맨 뒤 */
 export function built(g) { const l = Object.keys(g.b).filter(id => !BUILDINGS[id].free); if (g.job && !g.b[g.job.id] && !BUILDINGS[g.job.id].free)

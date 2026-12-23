@@ -1,6 +1,6 @@
 # 동아시아 쟁탈전
 
-동아시아 65개 구역에서 AI 나라들과 땅을 다투는 실시간 전략 게임. 브라우저에서 바로 돌아가고 서버가 필요 없어.
+동아시아 65구역이나 세계 176구역에서 AI 나라들과 땅을 다투는 실시간 전략 게임. 브라우저에서 바로 돌아가고 서버가 필요 없어.
 
 플레이: https://kimseokjun.github.io/world-war/
 
@@ -41,3 +41,12 @@ npm run winrate  # 손이 느린 사람을 흉내 내서 승률 확인
 
 - 지도: [Natural Earth](https://www.naturalearthdata.com/) (퍼블릭 도메인)
 - 3D: [three.js](https://threejs.org/) r160 (MIT)
+
+## 맵
+
+| 맵 | 구역 | 나라 | 승리 | 파일 |
+|---|---|---|---|---|
+| 동아시아 | 65 | 8 + 소국 3 | 60% | `docs/map.json` |
+| 세계 | 176 | 12 + 소국 8 | 35% | `docs/earth.json` |
+
+세계 맵은 `data/earth.py` → mapshaper → `earth_post.mjs` → `earth_sea.py` → `earth_conf.py` 순서로 만든다. 구역 이름과 나누는 기준은 `earth.py`, 나라 수와 승리 조건은 `earth_conf.py`에 있다. 시뮬은 `M=docs/earth.json node tools/winrate.mjs 1 1 20`처럼 돌린다.

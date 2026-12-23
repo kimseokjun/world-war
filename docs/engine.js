@@ -70,6 +70,10 @@ export const SPECIALS = {
     jilin: { name: '인삼', text: '인구 증가 +20%', growth: .2 }, zhejiang: { name: '비단', text: '금 +5%', gold: .05 },
     jiangxi: { name: '도자기', text: '금 +5%', gold: .05 }, fujian: { name: '차', text: '지식 +10%', sci: .1 },
     sichuan: { name: '소금', text: '식량 +10%', food: .1 }, chugoku: { name: '은', text: '병력 생산 +10%', recruit: .1 },
+    // 세계 맵
+    mng: { name: '말', text: '이동 속도 +15%', speed: .15 }, uz: { name: '비단', text: '금 +5%', gold: .05 }, in_e: { name: '차', text: '지식 +10%', sci: .1 }, jv: { name: '향신료', text: '금 +5%', gold: .05 },
+    sa_e: { name: '석유', text: '철 +20%', iron: .2 }, eg: { name: '밀', text: '식량 +15%', food: .15 }, ua: { name: '흑토', text: '식량 +15%', food: .15 }, gb: { name: '석탄', text: '철 +20%', iron: .2 },
+    gr: { name: '올리브', text: '인구 증가 +20%', growth: .2 }, za: { name: '금광', text: '금 +5%', gold: .05 }, cu: { name: '사탕수수', text: '식량 +5%', food: .05 }, bol: { name: '은', text: '병력 생산 +10%', recruit: .1 },
     hunan: { name: '쌀', text: '식량 +15%', food: .15 }, jeju: { name: '귤', text: '식량 +5%', food: .05 },
 };
 /** 지역 보너스 묶음. 모든 구역이 정확히 한 곳에 속한다 */
@@ -80,13 +84,33 @@ const AREAS = [
     ['화남', 'jiangxi fujian hunan guangdong guangxi hainan'], ['서부', 'shaanxi gansu sichuan chongqing guizhou yunnan'], ['타이완', 'taiwan_n taiwan_s'],
     ['몽골고원', 'neimeng_e neimeng_c neimeng_w mongol_e mongol_s mongol_c'], ['극동', 'primorye khabarovsk amur sakhalin'],
 ];
-const INLAND = new Set('shanxi shaanxi gansu henan anhui jiangxi hubei hunan guizhou chongqing sichuan yunnan neimeng_e neimeng_c neimeng_w mongol_e mongol_s mongol_c heilongjiang_w heilongjiang_e jilin amur'.split(' '));
 export class World {
     map;
     zone;
     lanes = new Map();
-    coastal(i) { return !INLAND.has(this.map.regions[i].id); }
-    gap(a, b) { const p = this.map.regions[a], q = this.map.regions[b]; return Math.hypot(p.x - q.x, p.y - q.y); }
+    coastal(i) { return !!this.map.sea?.at[i]; }
+    /** 두 지점 사이 거리. 세계 맵은 구 위의 최단 거리 */
+    dist(ax, ay, bx, by) {
+        const S = this.map.rad;
+        if (!S)
+            return Math.hypot(ax - bx, ay - by);
+        const p = 2 * Math.atan(Math.exp(-ay / S)) - Math.PI / 2, q = 2 * Math.atan(Math.exp(-by / S)) - Math.PI / 2;
+        return S * Math.acos(Math.max(-1, Math.min(1, Math.sin(p) * Math.sin(q) + Math.cos(p) * Math.cos(q) * Math.cos((ax - bx) / S))));
+    }
+    /** x를 of와 가장 가까운 바퀴로 옮긴다. 날짜변경선을 넘는 길이 지구를 거꾸로 돌지 않게 */
+    wrap(x, of) { const S = this.map.rad; if (!S)
+        return x; const P = 2 * Math.PI * S; return x + Math.round((of - x) / P) * P; }
+    gaps = new Map();
+    gap(a, b) {
+        const k = a < b ? a * 1000 + b : b * 1000 + a;
+        let g = this.gaps.get(k);
+        if (g === undefined) {
+            const p = this.map.regions[a], q = this.map.regions[b];
+            g = this.dist(p.x, p.y, q.x, q.y);
+            this.gaps.set(k, g);
+        }
+        return g;
+    }
     /** 두 해안 구역을 잇는 바닷길. 육지를 피해 간다. */
     lane(a, b) {
         const k = a * 1000 + b;
@@ -101,9 +125,12 @@ export class World {
                 pts.push([raw[i], raw[i + 1]]);
             if (a > b)
                 pts.reverse();
+            const d = this.wrap(pts[0][0], this.map.regions[a].x) - pts[0][0];
+            for (const p of pts)
+                p[0] += d;
             let len = 0;
             for (let i = 1; i < pts.length; i++)
-                len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+                len += this.dist(...pts[i - 1], ...pts[i]);
             o = { len, pts };
         }
         this.lanes.set(k, o);
@@ -126,7 +153,7 @@ export class World {
         this.map = map;
         this.zone = zone;
         const inside = (i) => !zone || zone.includes(i);
-        this.areas = AREAS.map(([name, l]) => ({ name, list: l.split(' ').map(id => map.regions.findIndex(d => d.id === id)).filter(i => i >= 0) })).filter(a => a.list.length && a.list.every(inside));
+        this.areas = (map.areas ?? AREAS).map(([name, l]) => ({ name, list: l.split(' ').map(id => map.regions.findIndex(d => d.id === id)).filter(i => i >= 0) })).filter(a => a.list.length && a.list.every(inside));
         this.areaOf = map.regions.map((_, i) => this.areas.findIndex(a => a.list.includes(i)));
         this.adj = map.regions.map(() => []);
         for (const e of map.edges)
@@ -136,6 +163,10 @@ export class World {
             }
     }
     live(i) { return !this.zone || this.zone.includes(i); }
+    /** 난이도별 AI 병력 생산. 넓은 맵은 손이 바빠서 더 낮다 */
+    get aiMen() { return this.map.ai ?? RULES.levelMen; }
+    /** 이기는 데 필요한 땅 수 */
+    get goal() { return Math.ceil(this.size * (this.map.win ?? RULES.winShare)); }
     get size() { return this.zone?.length ?? this.map.regions.length; }
     kind(a, b) { return this.adj[a].find(e => e.to === b)?.kind ?? 'land'; }
     /** 이웃 구역까지 걸리는 시간(초) */
@@ -207,11 +238,11 @@ export function rand(s) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
-const AI_NAMES = ['청람', '흑요', '적송', '백야', '자운', '해문', '황원'];
-const MINOR_NAMES = ['솔개', '이슬', '모래'];
+const AI_NAMES = ['청람', '흑요', '적송', '백야', '자운', '해문', '황원', '은하', '단풍', '설국', '남풍', '녹림', '금강', '월영', '창해'];
+const MINOR_NAMES = ['솔개', '이슬', '모래', '등대', '억새', '두루', '파도', '조약'];
 /** 나라가 하나도 없는 빈 판 */
 export function blankState(w, seed) {
-    const s = { v: 3, t: 0, seed, nextId: 1, regions: [], players: [], marches: [], battles: [], strikes: [], events: [], winner: -1 };
+    const s = { v: 3, t: 0, seed, nextId: 1, regions: [], players: [], marches: [], battles: [], strikes: [], events: [], winner: -1, map: w.map.id };
     s.regions = w.map.regions.map(d => ({ owner: -1, troops: 0, def: 0, base: Math.round((RULES.neutralMin + rand(s) * (RULES.neutralMax - RULES.neutralMin)) / 10) * 10, pop: Math.round(d.pop * 0.6), cap: Math.round(d.pop * 1.5), hold: 1, b: {}, job: null, focus: 'none', cut: false, fresh: 0, city: false }));
     return s;
 }
@@ -219,16 +250,17 @@ export function newGame(w, start, name, seed, human = true) {
     const s = blankState(w, seed);
     // 시작 위치: 서로 3구역 이상 떨어뜨린다. 막히면 다시 뽑는다.
     let caps = [];
+    const N = w.map.nations ?? 8;
     for (let tries = 0; tries < 200; tries++) {
         caps = [start];
-        while (caps.length < 8) {
+        while (caps.length < N) {
             const ds = caps.map(c => w.hops(c));
             const ok = s.regions.map((_, i) => i).filter(i => w.adj[i].length > 1 && ds.every(d => d[i] >= 3));
             if (!ok.length)
                 break;
             caps.push(ok[Math.floor(rand(s) * ok.length)]);
         }
-        if (caps.length === 8)
+        if (caps.length === N)
             break;
     }
     const add = (nm, kind, capital) => {
@@ -241,7 +273,7 @@ export function newGame(w, start, name, seed, human = true) {
         Object.assign(s.regions[c], { owner: id, troops: RULES.startTroops, city: true, pop: RULES.startPop, cap: Math.max(RULES.startCap, s.regions[c].cap) });
     });
     // 소국: 수도에 바로 붙지 않는 곳에 2~3구역
-    for (const nm of MINOR_NAMES) {
+    for (const nm of MINOR_NAMES.slice(0, w.map.minors ?? 3)) {
         const free = (i) => s.regions[i].owner < 0 && w.adj[i].every(e => s.regions[e.to].owner < 0);
         const seeds = s.regions.map((_, i) => i).filter(i => free(i) && w.adj[i].some(e => free(e.to)));
         if (!seeds.length)
@@ -859,8 +891,8 @@ function intercept(w, s, by, from, to, p) {
     const o = s.regions[to].owner;
     if (o < 0 || o === by)
         return false;
-    const A = w.map.regions[from], B = w.map.regions[to], x = A.x + (B.x - A.x) * p, y = A.y + (B.y - A.y) * p;
-    const i = s.regions.findIndex((g, k) => { const d = w.map.regions[k]; return g.owner === o && g.b.sam && g.hold >= 1 && (g.samReady ?? 0) <= s.t && Math.hypot(d.x - x, d.y - y) <= RULES.sam.range[g.b.sam - 1]; });
+    const A = w.map.regions[from], B = w.map.regions[to], x = A.x + (w.wrap(B.x, A.x) - A.x) * p, y = A.y + (B.y - A.y) * p;
+    const i = s.regions.findIndex((g, k) => { const d = w.map.regions[k]; return g.owner === o && g.b.sam && g.hold >= 1 && (g.samReady ?? 0) <= s.t && w.dist(d.x, d.y, x, y) <= RULES.sam.range[g.b.sam - 1]; });
     if (i < 0)
         return false;
     const g = s.regions[i];
@@ -901,7 +933,7 @@ export function musterRate(w, s, r, extra = bonus(w, s, s.regions[r].owner).recr
     const g = s.regions[r];
     if (g.owner < 0 || g.hold < 1)
         return 0;
-    return ((g.b.barracks ?? 0) * RULES.barracksMen + (s.players[g.owner].capital === r ? RULES.capitalMen : 0)) * (1 + extra) * (led(w, s, g.owner, r, 'rec') ? 1.2 : 1) * (s.players[g.owner].ease ?? (s.players[g.owner].kind === 'human' ? 1 : RULES.levelMen[s.level ?? 2]));
+    return ((g.b.barracks ?? 0) * RULES.barracksMen + (s.players[g.owner].capital === r ? RULES.capitalMen : 0)) * (1 + extra) * (led(w, s, g.owner, r, 'rec') ? 1.2 : 1) * (s.players[g.owner].ease ?? (s.players[g.owner].kind === 'human' ? 1 : w.aiMen[s.level ?? 2]));
 }
 export function muster(w, s, p, t = totals(w, s, p)) {
     const o = { men: 0, rate: new Map(), stop: '' }, x = bonus(w, s, p).recruit;
@@ -909,7 +941,7 @@ export function muster(w, s, p, t = totals(w, s, p)) {
         o.stop = '병력 한도까지 찼어';
         return o;
     }
-    const extra = areasOf(w, s, p).reduce((n, a) => n + areaMen(w, a), 0) * (s.players[p].kind === 'human' ? 1 : RULES.levelMen[s.level ?? 2]), cap = s.players[p].capital;
+    const extra = areasOf(w, s, p).reduce((n, a) => n + areaMen(w, a), 0) * (s.players[p].kind === 'human' ? 1 : w.aiMen[s.level ?? 2]), cap = s.players[p].capital;
     s.regions.forEach((g, i) => { if (g.owner !== p)
         return; const n = musterRate(w, s, i, x) + (i === cap && g.hold >= 1 ? extra : 0); if (n > 0) {
         o.rate.set(i, n);
@@ -1194,7 +1226,7 @@ export function step(w, s, dt) {
         if (g.hold >= 1 && !war.has(i))
             g.def = g.def < max ? Math.min(max, g.def + max / RULES.cityRegenSec * dt) : max;
     });
-    const need = Math.ceil(w.size * RULES.winShare), left = s.players.filter(p => p.alive);
+    const need = w.goal, left = s.players.filter(p => p.alive);
     const win = s.duel ? (left.length === 1 ? left[0].id : -1) : count.findIndex(c => c >= need);
     if (win >= 0) {
         s.winner = win;

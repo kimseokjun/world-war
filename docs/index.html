@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <title>동아시아 쟁탈전</title>
-<meta name="description" content="동아시아 지도에서 AI 나라들과 땅을 다투는 실시간 전략 게임. 도시를 키우고, 동맹을 맺고, 안개 너머의 적을 찾아 전체 땅의 60%를 차지하면 이긴다.">
+<meta name="description" content="동아시아 또는 전 세계 지도에서 AI 나라들과 땅을 다투는 실시간 전략 게임. 도시를 키우고, 동맹을 맺고, 안개 너머의 적을 찾아 땅을 넓혀 이긴다.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <style>
@@ -27,7 +27,7 @@ body.solid{background:#04141a}body.solid::before{content:'';position:fixed;inset
 .card{position:fixed;background:var(--paper);border-radius:12px;box-shadow:0 6px 24px #0626}
 </style></head><body>
 <canvas id="globe" aria-hidden="true"></canvas>
-<canvas id="map" tabindex="0" role="img" aria-label="동아시아 지도. 구역을 눌러 고른다."></canvas>
+<canvas id="map" tabindex="0" role="img" aria-label="지도. 구역을 눌러 고른다."></canvas>
 
 <style>
 #top{left:12px;right:12px;top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:8px 10px 8px 16px}#res{min-width:350px}#res dd small{display:block;line-height:1.1}.menu{display:flex;gap:4px}#bEra,#bHire{position:fixed;top:var(--th,92px);left:50%;transform:translateX(-50%);z-index:2;box-shadow:0 4px 14px #0626}
@@ -125,7 +125,7 @@ body.solid{background:#04141a}body.solid::before{content:'';position:fixed;inset
 #title{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:24px;text-align:center;color:#fff;background:linear-gradient(#0b3942d9,#0b394299 45%,#0b3942e6)}body.solid #title{background:linear-gradient(#04141a99,#04141a26 45%,#04141acc)}body.solid #title :is(h1,p){text-shadow:0 2px 18px #04141a}#title div{display:grid;gap:12px;width:min(340px,100%)}#title h1{font-size:clamp(52px,15vw,84px);margin:0 -24px;word-break:keep-all}#title p{margin:0 0 18px;font-size:17px;word-break:keep-all}#title button{min-height:54px;font-size:18px;color:var(--ink)}#title button.go{color:#fff}#title button small{font-size:14px;font-weight:500;opacity:.8;margin-left:4px}#title button:disabled{opacity:.55}#title #bHelp{background:none;border-color:#fff8;color:#fff}
 #start label{display:block;font-weight:600;margin:14px 0 4px}#start input{width:100%;height:46px;border:1px solid var(--line);border-radius:8px;padding:0 12px;font-size:16px;background:#fff}
 #pick{margin:14px 0 0;padding:12px 14px;border-radius:8px;background:#e4eeea}#pick b{font-size:18px}
-@media(max-width:760px){#start{left:0;right:0;top:auto;bottom:0;transform:none;width:auto;border-radius:14px 14px 0 0;padding:16px}#start h2{font-size:24px}#start label{margin-top:8px}#pick{margin-top:8px;padding:9px 12px}}
+@media(max-width:760px){#start{left:0;right:0;top:auto;bottom:0;transform:none;width:auto;border-radius:14px 14px 0 0;padding:16px}#start h2,#start .lv small{display:none}#start label{float:left;margin:0;line-height:42px;width:68px}#start #nm{width:calc(100% - 68px);height:42px}#pick{margin-top:8px;padding:8px 12px;font-size:14px}#start .lv{display:flex;align-items:center;margin-top:7px}#start .lv>span{width:68px;flex:none}#start .lv .row{flex:1;margin:0}#start .lv button{min-height:38px}#start>.row{margin-top:9px}}
 dialog{border:0;border-radius:14px;padding:24px;max-width:520px;width:calc(100% - 32px);max-height:86vh;color:var(--ink);background:var(--paper)}dialog::backdrop{background:#062a32b0}
 dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;margin:12px 0}
 </style>
@@ -138,9 +138,9 @@ dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;marg
 <h2>어디에 세울까?</h2>
 <label for="nm">나라 이름</label><input id="nm" maxlength="10" value="새벽국" autocomplete="off">
 <div id="pick" aria-live="polite">지도에서 시작할 구역을 눌러줘.</div>
-<div class="lv"></div>
-<div class="row"><button id="bRand">아무 데나</button><button id="bGo" class="go" disabled>건국하기</button></div>
-<button id="bBack" class="wide">처음으로</button>
+<div class="lv" id="maps"></div>
+<div class="lv" data-lv></div>
+<div class="row"><button id="bBack">처음으로</button><button id="bRand">아무 데나</button><button id="bGo" class="go" disabled>건국하기</button></div>
 </section>
 
 <style>#keyList{display:grid;grid-template-columns:max-content 1fr;gap:5px 14px;margin:8px 0 16px}#keyList dt{font-weight:700}#keyList dd{margin:0}dialog h3{font-size:17px;margin:18px 0 4px}dialog p{margin:4px 0 8px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:right;padding:5px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-weight:500;color:var(--mute);font-size:13px}.list button{flex:0 1 auto;padding:0 12px}</style>
@@ -164,9 +164,9 @@ dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;marg
 <li class="gen-only"><b>장군</b>: 한 판에 한 명 뽑을 수 있어. 보낸 땅에서 두 칸 안의 내 땅을 맡아 <b>지키기</b>나 <b>공격하기</b> 명령대로 군단을 움직여. 직접 움직인 땅은 45초 동안 비켜 줘. 건설, 미사일, 시대 발전은 네가 해. 맡은 곳에 적이 없으면 공격 명령을 받은 장군은 전선으로 옮겨 가고, 집결지는 장군이 맡은 땅엔 안 통해.</li>
 <li><b>난이도</b>: AI가 판단하는 속도와 병력 생산이 달라. 쉬움은 생산이 40%, 보통은 50%, 어려움은 너와 똑같아. 메뉴에서 언제든 바꿀 수 있어.</li>
 <li><b>동맹</b>: 최대 2개 나라. 보이는 상대 땅을 눌러 <b>동맹 신청</b>을 하고, 받아줄지는 그 나라 마음이야. 서로 공격하지 못하고 서로의 땅을 지나갈 수 있어. 도와달라고 하면 지원군을 보내 주고, 땅을 찍어 같이 칠 수도 있어. 언제든 깰 수 있지만 30초 동안은 서로 못 쳐. 동맹도 마음이 바뀌면 깰 수 있어.</li>
-<li><b>승리</b>: 전체 땅의 60%를 <b>혼자</b> 차지해야 해. 동맹 땅은 안 쳐.</li>
+<li><b>승리</b>: 동아시아 맵은 전체 땅의 60%, 세계 맵은 35%를 <b>혼자</b> 차지하면 이겨. 동맹 땅은 안 쳐.</li>
 <li><b>안개</b>: 내 땅에서 두 칸, 동맹 땅에서 한 칸까지만 보여. 항구는 바닷길을 따라, 공항은 둥글게 더 멀리 봐. 아직 못 본 땅은 <b>짙은 안개</b>가 덮고 있어. 본 적 있는 땅은 마지막 주인 색이 옅은 안개 너머로 보여. 안 보이는 땅은 공격할 수 없어.</li>
-<li><b>지역 보너스</b>: 한반도 남부, 서일본처럼 13개 지역이 있어. 한 지역을 다 차지하면 땅 수마다 분당 50명씩 수도에 병력이 더 나와. 땅을 누르면 그 지역이 노란 테두리로 보여.</li>
+<li><b>지역 보너스</b>: 한반도 남부, 서일본처럼 맵이 여러 지역으로 나뉘어 있어. 한 지역을 다 차지하면 땅 수마다 분당 50명씩 수도에 병력이 더 나와. 땅을 누르면 그 지역이 노란 테두리로 보여.</li>
 <li><b>고립</b>: 수도와 길이 끊긴 군단은 서서히 줄고 공격력이 80%로 떨어져.</li>
 <li><b>자원</b>: 평지는 식량, 숲은 목재, 산은 철. 금·목재·철은 건물에, 지식은 시대 발전에 써. 식량이 남으면 인구가 최대 3배 빨리 늘고, 모자라면 멈춰.</li>
 <li><b>건물</b>: 도시마다 기본 6칸, 큰 도시(인구 상한 15,000 이상)와 수도는 한 칸씩 더. 농장, 제재소, 광산, 시장, 역참은 그 도시와 맞닿은 내 땅에도 효과가 있어. 겹치면 가장 높은 레벨만 쳐.</li>
@@ -191,7 +191,7 @@ dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;marg
 </dl></div>
 <button id="bClose" class="go wide">닫기</button></dialog>
 <dialog id="menu"><h2>잠깐 멈춤</h2><p>메뉴가 열려 있는 동안은 게임이 멈춰.</p>
-<button id="mGo" class="go wide">계속하기</button><div class="lv"></div><div class="qual" id="mQual"></div><button id="mHelp" class="wide">규칙</button><button id="mView" class="wide">입체 지도로 보기</button><button id="mSave" class="wide">저장하고 나가기</button><button id="mQuitT" class="wide onlytut">튜토리얼 나가기</button><button id="mQuit" class="wide warn">포기하고 나가기</button>
+<button id="mGo" class="go wide">계속하기</button><div class="lv" data-lv></div><div class="qual" id="mQual"></div><button id="mHelp" class="wide">규칙</button><button id="mView" class="wide">입체 지도로 보기</button><button id="mSave" class="wide">저장하고 나가기</button><button id="mQuitT" class="wide onlytut">튜토리얼 나가기</button><button id="mQuit" class="wide warn">포기하고 나가기</button>
 <div id="mSure" hidden><p><b>정말 포기할까?</b> 이 판은 지워지고 다시 이어할 수 없어.</p><div class="row"><button id="mNo">아니</button><button id="mYes" class="go">포기하기</button></div></div></dialog>
 <dialog id="end"><h2 id="eT"></h2><p id="eP"></p><div class="row"><button id="eHome">처음으로</button><button id="eWatch">계속 보기</button><button id="eNew" class="go">새 판 시작</button></div></dialog>
 <script type="module" src="ui.js"></script>
