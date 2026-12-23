@@ -17,18 +17,19 @@ export const GENERALS: Record<GenKind, { name: string; text: string }> = {
   atk: { name: '공격형', text: '보내는 군단 공격력 +10%' }, def: { name: '수비형', text: '맡은 땅 방어력 +15%' }, mob: { name: '기동형', text: '보내는 군단 속도 +20%' },
   rec: { name: '모병형', text: '맡은 땅 병영 생산 +20%' }, occ: { name: '점령형', text: '맡은 땅 점령 속도 +50%' },
 };
+/** Player.sub: 접속이 끊긴 사람 대신 AI가 맡는 중 */
 /** hand: 이 시각까지는 플레이어가 직접 다루는 땅이라 장군이 건드리지 않는다. city: 건물을 지을 수 있는 도시. 아니면 자원만 보태는 일반 땅. fresh: 병영에서 나와 아직 아무 데도 안 간 병력. troops: 이 구역에 서 있는 군단. def: 도시가 스스로 가진 방어력. cut: 수도와 길이 끊겼는지 */
 export interface Region { owner: number; troops: number; def: number; base: number; pop: number; cap: number; hold: number; b: Partial<Record<BuildingId, number>>; job: { id: BuildingId; left: number; time: number } | null; focus: Focus; cut: boolean; fresh: number; city: boolean; queue?: BuildingId[]; hand?: number; airReady?: number; samReady?: number }
 /** 안개 밖에서 마지막으로 본 모습. o가 -2면 한 번도 못 본 땅 */
 export interface Known { o: number; c: boolean }
-export interface Player { id: number; name: string; kind: 'human' | 'ai' | 'minor'; stock: Stock; era: number; newFocus: Focus; alive: boolean; capital: number; rally: number; taken: number; lost: number; aim?: { at: number; until: number }; wake?: number; ease?: number; generals?: General[]; offer?: { name: string; kind: GenKind }[]; call?: { at: number; until: number }; known?: Known[]; met?: number[]; helped?: number }
+export interface Player { id: number; name: string; kind: 'human' | 'ai' | 'minor'; stock: Stock; era: number; newFocus: Focus; alive: boolean; capital: number; rally: number; sub?: boolean; taken: number; lost: number; aim?: { at: number; until: number }; wake?: number; ease?: number; generals?: General[]; offer?: { name: string; kind: GenKind }[]; call?: { at: number; until: number }; known?: Known[]; met?: number[]; helped?: number }
 export interface March { id: number; owner: number; from: number; to: number; path: number[]; leg: number; troops: number; left: number; legTime: number; cut: boolean; back?: boolean; pace?: number; give?: boolean; gen?: number; air?: boolean; shot?: boolean }
 /** 날아가는 미사일 */
 export interface Strike { id: number; owner: number; from: number; to: number; t: number; time: number }
 /** 진행 중인 전투. n·mul은 공격 측 인원과 전투 배수, luck은 방어 측 운, k는 소모 속도 */
 export interface Battle { id: number; region: number; by: number; from: number; back: number[]; n: number; mul: number; luck: number; k: number; t: number; n0: number; troops0: number; d0: number; gen?: number }
-export interface GameEvent { t: number; type: 'win' | 'fail' | 'lost' | 'held' | 'dead' | 'end' | 'era' | 'built' | 'siege' | 'launch' | 'blast' | 'shot' | 'drop' | 'pact' | 'break' | 'offer' | 'aid' | 'area'; region: number; by: number; vs: number; a: number; b: number; left: number; city?: 'kept' | 'lost'; gen?: number; x?: number; y?: number; h?: number }
-export interface State { v: 3; t: number; seed: number; nextId: number; regions: Region[]; players: Player[]; marches: March[]; battles: Battle[]; strikes: Strike[]; events: GameEvent[]; winner: number; map?: string; held?: number[]; pacts?: [number, number][]; truces?: { a: number; b: number; until: number }[]; offers?: { from: number; to: number; until: number }[]; asked?: Record<string, number>; level?: number; duel?: boolean; tut?: number }
+export interface GameEvent { t: number; type: 'win' | 'fail' | 'lost' | 'held' | 'dead' | 'end' | 'era' | 'built' | 'siege' | 'launch' | 'blast' | 'shot' | 'drop' | 'pact' | 'break' | 'offer' | 'sos' | 'aid' | 'area'; region: number; by: number; vs: number; a: number; b: number; left: number; city?: 'kept' | 'lost'; gen?: number; x?: number; y?: number; h?: number }
+export interface State { v: 3; t: number; seed: number; nextId: number; regions: Region[]; players: Player[]; marches: March[]; battles: Battle[]; strikes: Strike[]; events: GameEvent[]; winner: number; map?: string; net?: boolean; held?: number[]; pacts?: [number, number][]; truces?: { a: number; b: number; until: number }[]; offers?: { from: number; to: number; until: number }[]; asked?: Record<string, number>; level?: number; duel?: boolean; tut?: number }
 
 /** 밸런스 수치는 전부 여기서 조정한다. 생산·소비는 모두 분당. */
 export const RULES = {
@@ -209,19 +210,26 @@ export function blankState(w: World, seed: number): State {
   s.regions = w.map.regions.map(d => ({ owner: -1, troops: 0, def: 0, base: Math.round((RULES.neutralMin + rand(s) * (RULES.neutralMax - RULES.neutralMin)) / 10) * 10, pop: Math.round(d.pop * 0.6), cap: Math.round(d.pop * 1.5), hold: 1, b: {}, job: null, focus: 'none', cut: false, fresh: 0, city: false }));
   return s;
 }
-export function newGame(w: World, start: number, name: string, seed: number, human = true): State {
+/** 멀티 한 판. 자리마다 이름과 고른 땅(-1이면 아무 데나). 고른 땅이 서로 너무 가까우면 뒤에 온 사람을 옮긴다 */
+export function newMatch(w: World, seats: { name: string; pick: number }[], seed: number, level: number): State {
+  const s0 = blankState(w, seed ^ 0x5bd1e995), took: number[] = [], far = (i: number, d: number) => took.every(c => w.hops(c)[i] >= d), at = seats.map(() => -1);
+  seats.forEach((q, k) => { if (q.pick >= 0 && q.pick < w.size && far(q.pick, 2)) { at[k] = q.pick; took.push(q.pick); } });
+  seats.forEach((_, k) => { if (at[k] >= 0) return; for (const d of [5, 4, 3, 2, 1]) { const l = w.map.regions.map((_, i) => i).filter(i => w.adj[i].length > 1 && far(i, d)); if (l.length) { at[k] = l[Math.floor(rand(s0) * l.length)]; took.push(at[k]); break; } } });
+  const s = newGame(w, at[0], '', seed, true, seats.map((q, k) => ({ name: q.name, start: at[k] }))); s.level = level; s.net = true; return s;
+}
+export function newGame(w: World, start: number, name: string, seed: number, human = true, seats = [{ name, start }]): State {
   const s = blankState(w, seed);
   // 시작 위치: 서로 3구역 이상 떨어뜨린다. 막히면 다시 뽑는다.
   let caps: number[] = []; const N = w.map.nations ?? 8;
   for (let tries = 0; tries < 200; tries++) {
-    caps = [start];
-    while (caps.length < N) {
+    caps = seats.map(q => q.start);
+    while (caps.length < Math.max(N, seats.length)) {
       const ds = caps.map(c => w.hops(c));
       const ok = s.regions.map((_, i) => i).filter(i => w.adj[i].length > 1 && ds.every(d => d[i] >= 3));
       if (!ok.length) break;
       caps.push(ok[Math.floor(rand(s) * ok.length)]);
     }
-    if (caps.length === N) break;
+    if (caps.length >= N) break;
   }
   const add = (nm: string, kind: Player['kind'], capital: number) => {
     const id = s.players.length;
@@ -229,7 +237,7 @@ export function newGame(w: World, start: number, name: string, seed: number, hum
     return id;
   };
   caps.forEach((c, i) => {
-    const id = add(i ? AI_NAMES[i - 1] : name, i || !human ? 'ai' : 'human', c);
+    const id = add(i < seats.length ? seats[i].name : AI_NAMES[i - seats.length], i >= seats.length || !human ? 'ai' : 'human', c);
     Object.assign(s.regions[c], { owner: id, troops: RULES.startTroops, city: true, pop: RULES.startPop, cap: Math.max(RULES.startCap, s.regions[c].cap) });
   });
   // 소국: 수도에 바로 붙지 않는 곳에 2~3구역
@@ -275,7 +283,7 @@ export function posts(w: World, s: State, p: number): Map<number, General> {
 const led = (w: World, s: State, p: number, r: number, k: GenKind) => !!s.players[p]?.generals?.length && posts(w, s, p).get(r)?.kind === k;
 const genOf = (s: State, p: number, id?: number) => id === undefined ? undefined : s.players[p].generals?.find(g => g.id === id);
 /** 플레이어가 직접 움직인 땅은 잠시 장군 손에서 뺀다 */
-export function touch(s: State, r: number, extra = 0) { s.regions[r].hand = Math.max(s.regions[r].hand ?? 0, s.t + RULES.handSec + extra); }
+export function touch(s: State, r: number, extra = 0) { if (s.net) return; s.regions[r].hand = Math.max(s.regions[r].hand ?? 0, s.t + RULES.handSec + extra); }
 
 // ── 지역 보너스 ──
 export const areaMen = (w: World, a: number) => w.areas[a].list.length * RULES.areaMen;

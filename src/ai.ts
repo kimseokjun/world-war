@@ -15,9 +15,9 @@ export function runAI(w: World, s: State, dt: number) {
   for (const p of s.players) {
     if (!p.alive) continue;
     if (p.generals?.length && turn(s, dt, 5, 1)) lead(w, s, p.id);
-    if (p.kind === 'human' || (p.wake ?? 0) > s.t) continue;
+    if (p.kind === 'human' && !p.sub || (p.wake ?? 0) > s.t) continue;
     if (turn(s, dt, lv.every, p.id)) think(w, s, p.id, lv);
-    if (!s.duel) answer(w, s, p.id); if (!s.duel && p.kind === 'ai') { if (turn(s, dt, 15, p.id)) parley(w, s, p.id); }
+    if (!s.duel) answer(w, s, p.id); if (!s.duel && p.kind !== 'minor') { if (turn(s, dt, 15, p.id)) parley(w, s, p.id); }
   }
 }
 // ── 외교 ──
@@ -45,7 +45,7 @@ export function parley(w: World, s: State, me: number) {
   if (danger !== undefined) { breakPact(s, me, danger); return; }                                       // 곧 이길 나라를 도울 수는 없다
   if (pals.length && !foes.size && !empty) { breakPact(s, me, pals.sort((a, b) => lands(s, a) - lands(s, b))[0]); return; }   // 칠 곳이 없으면 약한 동맹과 갈라선다
   if (s.t < 90 || pals.length >= RULES.pact.max || rand(s) > .35) return;
-  const l = s.players.filter(p => p.kind !== 'minor' && !pactBlock(s, me, p.id) && truce(s, me, p.id) <= 0 && askWait(s, me, p.id) <= 0 && !(p.kind === 'human' && (s.offers?.some(o => o.to === p.id) || ![...vision(w, s, p.id)].some(i => s.regions[i].owner === me)))).map(p => ({ id: p.id, v: liking(w, s, me, p.id) })).filter(x => x.v > .5).sort((a, b) => b.v - a.v);
+  const l = s.players.filter(p => p.kind !== 'minor' && !pactBlock(s, me, p.id) && truce(s, me, p.id) <= 0 && askWait(s, me, p.id) <= 0 && !(p.kind === 'human' && !p.sub && (s.offers?.some(o => o.to === p.id) || ![...vision(w, s, p.id)].some(i => s.regions[i].owner === me)))).map(p => ({ id: p.id, v: liking(w, s, me, p.id) })).filter(x => x.v > .5).sort((a, b) => b.v - a.v);
   if (l[0]) { invite(s, me, l[0].id); if (s.players[l[0].id].kind === 'human') s.asked![`${me}-${l[0].id}`] = s.t + 150; }   // 사람에게는 자주 묻지 않는다
 }
 /** p가 동맹 q에게 지원군을 부탁한다. 보낸 인원을 돌려준다. 0이면 보낼 여유가 없는 것 */

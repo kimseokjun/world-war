@@ -78,6 +78,8 @@ body.solid{background:#04141a}body.solid::before{content:'';position:fixed;inset
 </style>
 <section id="coach" class="card" hidden aria-live="polite"><div id="cBody"></div><button id="cNext" class="go">다음</button></section>
 <div id="log" aria-live="polite"></div>
+<section id="lobby" class="card" hidden></section>
+<div id="netBar" role="status" hidden></div>
 <section id="tip" class="card" hidden aria-live="polite"><b id="tT"></b><p id="tP"></p><div class="row"><button id="tOk" class="go">알겠어</button><button id="tSee" hidden>보기</button></div></section>
 <section id="offer" class="card" hidden aria-live="polite"><p id="ofT"></p><div class="row"><button id="ofY" class="go">맺기</button><button id="ofN">거절</button></div></section>
 <div id="zoom"><button id="zIn" aria-label="확대">＋</button><button id="zOut" aria-label="축소">−</button><button id="zHome" data-k="C" aria-label="내 수도로 이동" hidden>수도</button></div>
@@ -121,6 +123,10 @@ body.solid{background:#04141a}body.solid::before{content:'';position:fixed;inset
 <section id="panel" class="card" hidden aria-label="구역 명령"></section>
 
 <style>
+#lobby{left:24px;top:50%;transform:translateY(-50%);width:360px;padding:20px 24px;max-height:calc(100dvh - 32px);overflow:auto}#lobby h2{font-size:28px;margin:0}#lobby label{display:block;font-weight:600;margin:12px 0 4px}#lobby input{width:100%;height:46px;border:1px solid var(--line);border-radius:8px;padding:0 12px;font-size:16px;background:#fff}#lobby .or{text-align:center;color:var(--mute);font-size:14px;margin:12px 0 -6px}#lobby .join input{flex:1;min-width:0;letter-spacing:.2em;font-size:20px;font-weight:700}#lobby .join button{flex:0 0 96px}#lobby>button.wide{margin-top:10px}#lobby .code{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px}#lobby .code span{color:var(--mute);font-size:14px}#lobby .code b{font-size:38px;line-height:1.1;letter-spacing:.08em;grid-row:2}#lobby .code button{grid-row:1/3;grid-column:2;padding:0 12px;min-height:44px;font-size:14px}#lobby .seats{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:2px}#lobby .seats li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}#lobby .seats i{width:14px;height:14px;border-radius:4px;border:1px solid #0004;flex:none}#lobby .seats b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#lobby .seats span{margin-left:auto;color:var(--mute);font-size:14px;white-space:nowrap}#lobby .pick{margin:12px 0;padding:10px 12px;border-radius:8px;background:#e9f1ee;font-size:15px}
+@media(max-width:760px){body:has(#lobby:not([hidden])) #zoom{display:none}#lobby{left:0;right:0;top:auto;bottom:0;transform:none;width:auto;border-radius:14px 14px 0 0;padding:14px 16px;max-height:62dvh}#lobby h2{font-size:22px}#lobby .code b{font-size:30px}#lobby .seats li{padding:4px 0;font-size:15px}#lobby .lv{display:flex;align-items:center;margin-top:6px}#lobby .lv>span{width:72px;flex:none}#lobby .lv .row{flex:1;margin:0}#lobby .lv button{min-height:38px}#lobby .pick{margin:8px 0;padding:8px 10px;font-size:14px}#lobby .note{margin:4px 0}}
+#netBar{position:fixed;left:50%;top:calc(var(--th,92px) + 6px);transform:translateX(-50%);z-index:6;background:#8a1f17;color:#fff;padding:8px 16px;border-radius:8px;font-weight:600;font-size:15px;white-space:nowrap}
+.onlynet{display:none}.net .onlynet{display:block}.net #bPause,.net .solo,.net #menu .lv{display:none}.tut .onlynet{display:none}
 #start{left:24px;top:50%;transform:translateY(-50%);width:360px;padding:24px}
 #start h2{font-size:30px}
 #title:not([hidden])~#zoom,body:has(#title:not([hidden])) #zoom{display:none}
@@ -135,7 +141,7 @@ dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;marg
 <section id="title"><div>
 <h1>동아시아 쟁탈전</h1>
 <p>원하는 땅에 나라를 세우고 주변을 정복하는 전략 게임</p>
-<button id="bTut">튜토리얼 <small>한반도 1대1</small></button><button id="bStart" class="go">싱글플레이</button><button id="bNet" disabled>멀티플레이 <small>준비 중</small></button><button id="bCont" hidden></button><button id="bHelp">규칙</button>
+<button id="bTut">튜토리얼 <small>한반도 1대1</small></button><button id="bStart" class="go">싱글플레이</button><button id="bNet">멀티플레이 <small>최대 8명</small></button><button id="bCont" hidden></button><button id="bHelp">규칙</button>
 </div></section>
 <section id="start" class="card" hidden>
 <h2>어디에 세울까?</h2>
@@ -169,6 +175,7 @@ dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;marg
 <li class="gen-only"><b>장군</b>: 한 판에 한 명 뽑을 수 있어. 보낸 땅에서 두 칸 안의 내 땅을 맡아 <b>지키기</b>나 <b>공격하기</b> 명령대로 군단을 움직여. 직접 움직인 땅은 45초 동안 비켜 줘. 건설, 미사일, 시대 발전은 네가 해. 맡은 곳에 적이 없으면 공격 명령을 받은 장군은 전선으로 옮겨 가고, 집결지는 장군이 맡은 땅엔 안 통해.</li>
 <li><b>난이도</b>: AI가 판단하는 속도와 병력 생산이 달라. 쉬움은 생산이 40%, 보통은 50%, 어려움은 너와 똑같아. 메뉴에서 언제든 바꿀 수 있어.</li>
 <li><b>동맹</b>: 최대 2개 나라. 보이는 상대 땅을 눌러 <b>동맹 신청</b>을 하고, 받아줄지는 그 나라 마음이야. 서로 공격하지 못하고 서로의 땅을 지나갈 수 있어. 도와달라고 하면 지원군을 보내 주고, 땅을 찍어 같이 칠 수도 있어. 언제든 깰 수 있지만 30초 동안은 서로 못 쳐. 동맹도 마음이 바뀌면 깰 수 있어.</li>
+<li><b>멀티플레이</b>: 한 명이 방을 만들고 4자리 코드를 알려 주면 최대 8명까지 들어와. 남는 자리는 AI가 채워. 멈춤은 없고, 나가거나 끊기면 AI가 맡았다가 같은 코드로 돌아오면 돌려줘. 방장이 나가도 다음 사람이 이어받아. 사람 동맹에게 도와달라거나 같이 치자고 하면 상대 화면에 알림이 가.</li>
 <li><b>승리</b>: 동아시아 맵은 전체 땅의 60%, 세계 맵은 35%를 <b>혼자</b> 차지하면 이겨. 동맹 땅은 안 쳐.</li>
 <li><b>안개</b>: 내 땅에서 두 칸, 동맹 땅에서 한 칸까지만 보여. 항구는 바닷길을 따라, 공항은 둥글게 더 멀리 봐. 아직 못 본 땅은 <b>짙은 안개</b>가 덮고 있어. 본 적 있는 땅은 마지막 주인 색이 옅은 안개 너머로 보여. 안 보이는 땅은 공격할 수 없어.</li>
 <li><b>지역 보너스</b>: 한반도 남부, 서일본처럼 맵이 여러 지역으로 나뉘어 있어. 한 지역을 다 차지하면 땅 수마다 분당 50명씩 수도에 병력이 더 나와. 땅을 누르면 그 지역이 노란 테두리로 보여.</li>
@@ -195,9 +202,9 @@ dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;marg
 <dt>M</dt><dd>메뉴</dd><dt>H</dt><dd>규칙</dd><dt>Esc</dt><dd>선택 취소, 없으면 메뉴</dd><dt>우클릭</dt><dd>고른 군단 바로 보내기</dd>
 </dl></div>
 <button id="bClose" class="go wide">닫기</button></dialog>
-<dialog id="menu"><h2>잠깐 멈춤</h2><p>메뉴가 열려 있는 동안은 게임이 멈춰.</p>
-<button id="mGo" class="go wide">계속하기</button><div class="lv" data-lv></div><div class="qual" id="mQual"></div><div class="qual onlygame" id="mTips"></div><button id="mHelp" class="wide">규칙</button><button id="mView" class="wide">입체 지도로 보기</button><button id="mSave" class="wide">저장하고 나가기</button><button id="mQuitT" class="wide onlytut">튜토리얼 나가기</button><button id="mQuit" class="wide warn">포기하고 나가기</button>
-<div id="mSure" hidden><p><b>정말 포기할까?</b> 이 판은 지워지고 다시 이어할 수 없어.</p><div class="row"><button id="mNo">아니</button><button id="mYes" class="go">포기하기</button></div></div></dialog>
+<dialog id="menu"><h2 class="solo">잠깐 멈춤</h2><p class="solo">메뉴가 열려 있는 동안은 게임이 멈춰.</p><h2 class="onlynet">메뉴</h2><p class="onlynet">멀티에선 메뉴를 열어도 게임이 계속 흘러.</p>
+<button id="mGo" class="go wide">계속하기</button><div class="lv" data-lv></div><div class="qual" id="mQual"></div><div class="qual onlygame" id="mTips"></div><button id="mHelp" class="wide">규칙</button><button id="mView" class="wide">입체 지도로 보기</button><button id="mSave" class="wide solo">저장하고 나가기</button><button id="mQuitT" class="wide onlytut">튜토리얼 나가기</button><button id="mQuit" class="wide warn"><span class="solo">포기하고 나가기</span><span class="onlynet">방 나가기</span></button>
+<div id="mSure" hidden><p class="solo"><b>정말 포기할까?</b> 이 판은 지워지고 다시 이어할 수 없어.</p><p class="onlynet"><b>방에서 나갈까?</b> AI가 네 나라를 대신 맡아. 판이 안 끝났으면 같은 코드로 다시 들어올 수 있어.</p><div class="row"><button id="mNo">아니</button><button id="mYes" class="go"><span class="solo">포기하기</span><span class="onlynet">나가기</span></button></div></div></dialog>
 <dialog id="end"><h2 id="eT"></h2><p id="eP"></p><div class="row"><button id="eHome">처음으로</button><button id="eWatch">계속 보기</button><button id="eNew" class="go">새 판 시작</button></div></dialog>
 <script type="module" src="ui.js"></script>
 </body></html>

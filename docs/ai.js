@@ -16,13 +16,13 @@ export function runAI(w, s, dt) {
             continue;
         if (p.generals?.length && turn(s, dt, 5, 1))
             lead(w, s, p.id);
-        if (p.kind === 'human' || (p.wake ?? 0) > s.t)
+        if (p.kind === 'human' && !p.sub || (p.wake ?? 0) > s.t)
             continue;
         if (turn(s, dt, lv.every, p.id))
             think(w, s, p.id, lv);
         if (!s.duel)
             answer(w, s, p.id);
-        if (!s.duel && p.kind === 'ai') {
+        if (!s.duel && p.kind !== 'minor') {
             if (turn(s, dt, 15, p.id))
                 parley(w, s, p.id);
         }
@@ -84,7 +84,7 @@ export function parley(w, s, me) {
     } // 칠 곳이 없으면 약한 동맹과 갈라선다
     if (s.t < 90 || pals.length >= RULES.pact.max || rand(s) > .35)
         return;
-    const l = s.players.filter(p => p.kind !== 'minor' && !pactBlock(s, me, p.id) && truce(s, me, p.id) <= 0 && askWait(s, me, p.id) <= 0 && !(p.kind === 'human' && (s.offers?.some(o => o.to === p.id) || ![...vision(w, s, p.id)].some(i => s.regions[i].owner === me)))).map(p => ({ id: p.id, v: liking(w, s, me, p.id) })).filter(x => x.v > .5).sort((a, b) => b.v - a.v);
+    const l = s.players.filter(p => p.kind !== 'minor' && !pactBlock(s, me, p.id) && truce(s, me, p.id) <= 0 && askWait(s, me, p.id) <= 0 && !(p.kind === 'human' && !p.sub && (s.offers?.some(o => o.to === p.id) || ![...vision(w, s, p.id)].some(i => s.regions[i].owner === me)))).map(p => ({ id: p.id, v: liking(w, s, me, p.id) })).filter(x => x.v > .5).sort((a, b) => b.v - a.v);
     if (l[0]) {
         invite(s, me, l[0].id);
         if (s.players[l[0].id].kind === 'human')

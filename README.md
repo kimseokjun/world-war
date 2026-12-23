@@ -50,3 +50,14 @@ npm run winrate  # 손이 느린 사람을 흉내 내서 승률 확인
 | 세계 | 176 | 12 + 소국 8 | 35% | `docs/earth.json` |
 
 세계 맵은 `data/earth.py` → mapshaper → `earth_post.mjs` → `earth_sea.py` → `earth_conf.py` 순서로 만든다. 구역 이름과 나누는 기준은 `earth.py`, 나라 수와 승리 조건은 `earth_conf.py`에 있다. 시뮬은 `M=docs/earth.json node tools/winrate.mjs 1 1 20`처럼 돌린다.
+
+## 멀티플레이
+
+방 코드 4자리로 최대 8명. 서버에서 게임을 돌리지 않고, Supabase Realtime의 broadcast로 **명령만** 주고받는다(`src/net.ts`). 데이터베이스는 쓰지 않는다.
+
+- 방장이 0.5초마다 그동안 모인 명령을 한 묶음(프레임)으로 돌리고, 모두가 같은 순서로 실행한다. 규칙이 난수까지 상태 안에 있어서 결과가 똑같다.
+- 10초마다 결과를 견줘서 어긋난 사람은 방장의 상태를 받아 맞춘다.
+- 방장이 5초쯤 조용하면 다음 자리 사람이 이어받는다. 끊긴 사람의 나라는 AI가 맡고, 같은 기기로 같은 코드에 들어오면 돌려받는다.
+- 상태를 바꾸는 조작을 새로 만들면 반드시 `ui.ts`의 `CMD`에 넣고 `act()`로 부른다. 직접 바꾸면 사람마다 판이 달라진다.
+
+혼자 시험하기: `npm i ws && node tools/relay.mjs 8201`을 켜고 `docs`를 띄운 뒤 `?relay=ws://localhost:8201`을 붙여 연다. 같은 브라우저에서 창을 여러 개 열 땐 `&as=아무이름`으로 사람을 나눈다.

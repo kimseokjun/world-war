@@ -243,21 +243,42 @@ export function blankState(w, seed) {
     s.regions = w.map.regions.map(d => ({ owner: -1, troops: 0, def: 0, base: Math.round((RULES.neutralMin + rand(s) * (RULES.neutralMax - RULES.neutralMin)) / 10) * 10, pop: Math.round(d.pop * 0.6), cap: Math.round(d.pop * 1.5), hold: 1, b: {}, job: null, focus: 'none', cut: false, fresh: 0, city: false }));
     return s;
 }
-export function newGame(w, start, name, seed, human = true) {
+/** 멀티 한 판. 자리마다 이름과 고른 땅(-1이면 아무 데나). 고른 땅이 서로 너무 가까우면 뒤에 온 사람을 옮긴다 */
+export function newMatch(w, seats, seed, level) {
+    const s0 = blankState(w, seed ^ 0x5bd1e995), took = [], far = (i, d) => took.every(c => w.hops(c)[i] >= d), at = seats.map(() => -1);
+    seats.forEach((q, k) => { if (q.pick >= 0 && q.pick < w.size && far(q.pick, 2)) {
+        at[k] = q.pick;
+        took.push(q.pick);
+    } });
+    seats.forEach((_, k) => { if (at[k] >= 0)
+        return; for (const d of [5, 4, 3, 2, 1]) {
+        const l = w.map.regions.map((_, i) => i).filter(i => w.adj[i].length > 1 && far(i, d));
+        if (l.length) {
+            at[k] = l[Math.floor(rand(s0) * l.length)];
+            took.push(at[k]);
+            break;
+        }
+    } });
+    const s = newGame(w, at[0], '', seed, true, seats.map((q, k) => ({ name: q.name, start: at[k] })));
+    s.level = level;
+    s.net = true;
+    return s;
+}
+export function newGame(w, start, name, seed, human = true, seats = [{ name, start }]) {
     const s = blankState(w, seed);
     // 시작 위치: 서로 3구역 이상 떨어뜨린다. 막히면 다시 뽑는다.
     let caps = [];
     const N = w.map.nations ?? 8;
     for (let tries = 0; tries < 200; tries++) {
-        caps = [start];
-        while (caps.length < N) {
+        caps = seats.map(q => q.start);
+        while (caps.length < Math.max(N, seats.length)) {
             const ds = caps.map(c => w.hops(c));
             const ok = s.regions.map((_, i) => i).filter(i => w.adj[i].length > 1 && ds.every(d => d[i] >= 3));
             if (!ok.length)
                 break;
             caps.push(ok[Math.floor(rand(s) * ok.length)]);
         }
-        if (caps.length === N)
+        if (caps.length >= N)
             break;
     }
     const add = (nm, kind, capital) => {
@@ -266,7 +287,7 @@ export function newGame(w, start, name, seed, human = true) {
         return id;
     };
     caps.forEach((c, i) => {
-        const id = add(i ? AI_NAMES[i - 1] : name, i || !human ? 'ai' : 'human', c);
+        const id = add(i < seats.length ? seats[i].name : AI_NAMES[i - seats.length], i >= seats.length || !human ? 'ai' : 'human', c);
         Object.assign(s.regions[c], { owner: id, troops: RULES.startTroops, city: true, pop: RULES.startPop, cap: Math.max(RULES.startCap, s.regions[c].cap) });
     });
     // 소국: 수도에 바로 붙지 않는 곳에 2~3구역
@@ -341,7 +362,8 @@ export function posts(w, s, p) {
 const led = (w, s, p, r, k) => !!s.players[p]?.generals?.length && posts(w, s, p).get(r)?.kind === k;
 const genOf = (s, p, id) => id === undefined ? undefined : s.players[p].generals?.find(g => g.id === id);
 /** 플레이어가 직접 움직인 땅은 잠시 장군 손에서 뺀다 */
-export function touch(s, r, extra = 0) { s.regions[r].hand = Math.max(s.regions[r].hand ?? 0, s.t + RULES.handSec + extra); }
+export function touch(s, r, extra = 0) { if (s.net)
+    return; s.regions[r].hand = Math.max(s.regions[r].hand ?? 0, s.t + RULES.handSec + extra); }
 // ── 지역 보너스 ──
 export const areaMen = (w, a) => w.areas[a].list.length * RULES.areaMen;
 export const areasOf = (w, s, p) => w.areas.map((_, a) => a).filter(a => w.areas[a].list.every(i => s.regions[i].owner === p && s.regions[i].hold >= 1));
