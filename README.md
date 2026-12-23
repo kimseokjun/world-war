@@ -61,3 +61,8 @@ npm run winrate  # 손이 느린 사람을 흉내 내서 승률 확인
 - 상태를 바꾸는 조작을 새로 만들면 반드시 `ui.ts`의 `CMD`에 넣고 `act()`로 부른다. 직접 바꾸면 사람마다 판이 달라진다.
 
 혼자 시험하기: `npm i ws && node tools/relay.mjs 8201`을 켜고 `docs`를 띄운 뒤 `?relay=ws://localhost:8201`을 붙여 연다. 같은 브라우저에서 창을 여러 개 열 땐 `&as=아무이름`으로 사람을 나눈다.
+
+## 정책과 도시 한도
+
+- 정책 카드: 중세 시대부터 지식으로 카드 3장 중 하나를 고른다(`POLICIES`, `RULES.policy`). n번째 비용은 150×n, 최대 10개.
+- 도시 한도: 시대별 2·3·5개에 땅 6곳마다 1개(`RULES.cities`, `RULES.cityLand`).

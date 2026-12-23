@@ -1,5 +1,5 @@
 // AI(보통). 사람과 똑같은 명령만 쓰고, 자원 보너스도 없다.
-import { vision, friend, truce, allied, alliesOf, pactBlock, join, leave as breakPact, invite, decline, askWait, travelTime, posts, guards, forecastGroup, sendGroup, send, launch, airlift, airBlock, airRange, RULES, rand, advanceEra, setFocus, foundCity, foundBlock, foundCost, cityCap } from './engine.js';
+import { vision, friend, truce, allied, alliesOf, pactBlock, join, leave as breakPact, invite, decline, askWait, travelTime, posts, guards, forecastGroup, sendGroup, send, launch, airlift, airBlock, airRange, RULES, rand, advanceEra, setFocus, foundCity, foundBlock, foundCost, cityCap, adopt } from './engine.js';
 export const LEVELS = [
     { name: '쉬움', text: '느긋하고, 확실할 때만 공격해. 병력 생산은 너의 40%', every: 12, hits: 1, moves: 2, sure: 1.25 },
     { name: '보통', text: '적당한 속도로 판단해. 병력 생산은 너의 50%', every: 8, hits: 1, moves: 3, sure: 1.1 },
@@ -198,6 +198,9 @@ export function think(w, s, me, lv) {
     const front = own.filter(r => w.adj[r].some(e => other(e.to)));
     const busy = (r) => s.marches.some(m => m.owner === me && m.to === r) || s.battles.some(b => b.region === r);
     advanceEra(s, me);
+    // 산업 시대까지 간 뒤에 남는 지식으로 정책을 고른다
+    if (pl.era >= 2 && pl.cards?.length)
+        adopt(s, me, pl.cards[Math.floor(rand(s) * pl.cards.length)]);
     // 1. 구역마다 건설 방침. 전선은 군사, 후방은 경제와 연구
     const towns = own.filter(r => s.regions[r].city);
     towns.forEach((r, i) => { if (s.regions[r].focus === 'none')

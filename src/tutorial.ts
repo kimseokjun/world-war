@@ -1,5 +1,5 @@
 // 한반도 1대1 튜토리얼. 단계마다 할 일, 끝났는지 확인하는 조건, 반짝일 곳을 적어 둔다.
-import { BUILDINGS, MapDef, RULES, Res, Stock, State, World, blankState, canPay, cityMax, pactBlock } from './engine.js';
+import { BUILDINGS, MapDef, RULES, Res, Stock, State, World, blankState, canPay, cityMax, policyCost, pactBlock } from './engine.js';
 
 const ZONE = 'gyeonggi gangwon chungcheong jeolla gyeongbuk gyeongnam jeju hwanghae pyongyang pyeongbuk hamnam hambuk'.split(' ');
 const HOME = 'gyeonggi', FIRST = 'chungcheong', RIVAL = 'gyeongnam';
@@ -56,5 +56,6 @@ export const TIPS: Tip[] = [
   { id: 'front', title: '군대 목록 보는 법', text: '<b>내 군대</b>는 맞닿은 나라별로 묶여 있어. 누르면 그쪽 전선으로 가. 새 병력을 한곳에 모으려면 내 땅을 눌러 <b>집결지</b>로 정해.', when: l => armies(l) >= 5 },
   { id: 'area', title: '한 곳만 더 먹으면 지역 보너스', text: '한 지역을 다 차지하면 병력이 더 나와. 남은 땅을 누르면 그 지역이 노란 테두리로 보여.', when: l => almost(l) >= 0, at: almost },
   { id: 'port', title: '항구를 지을 수 있어', text: '바닷가 도시에 <b>항구</b>를 지으면 배로 먼 해안까지 군단을 보낼 수 있어. 안개 속 해안도 보여.', when: l => harbour(l) >= 0, at: harbour },
+  { id: 'policy', title: '정책을 고를 수 있어', text: '지식이 모이면 <b>정책</b> 카드 3장 중 하나를 골라. 이번 판 내내 가고, 고를수록 비싸져. 지식은 시대 발전에도 쓰니까 순서는 네가 정해.', when: l => !!l.s.players[l.me].cards?.length && l.s.players[l.me].stock.sci >= policyCost(l.s, l.me) },
   { id: 'air', title: '하늘길이 열렸어', text: '이제 <b>공항</b>을 지으면 미사일로 폭격하거나 병력을 비행기로 보낼 수 있어. <b>사드</b>는 날아오는 걸 막아 주고 건물 칸도 안 써.', when: l => l.s.players[l.me].era >= 2 },
 ];

@@ -22,13 +22,13 @@ export const GENERALS: Record<GenKind, { name: string; text: string }> = {
 export interface Region { owner: number; troops: number; def: number; base: number; pop: number; cap: number; hold: number; b: Partial<Record<BuildingId, number>>; job: { id: BuildingId; left: number; time: number } | null; focus: Focus; cut: boolean; fresh: number; city: boolean; queue?: BuildingId[]; hand?: number; airReady?: number; samReady?: number }
 /** 안개 밖에서 마지막으로 본 모습. o가 -2면 한 번도 못 본 땅 */
 export interface Known { o: number; c: boolean }
-export interface Player { id: number; name: string; kind: 'human' | 'ai' | 'minor'; stock: Stock; era: number; newFocus: Focus; alive: boolean; capital: number; rally: number; sub?: boolean; taken: number; lost: number; aim?: { at: number; until: number }; wake?: number; ease?: number; generals?: General[]; offer?: { name: string; kind: GenKind }[]; call?: { at: number; until: number }; known?: Known[]; met?: number[]; helped?: number }
+export interface Player { id: number; name: string; kind: 'human' | 'ai' | 'minor'; stock: Stock; era: number; newFocus: Focus; alive: boolean; capital: number; rally: number; sub?: boolean; taken: number; lost: number; aim?: { at: number; until: number }; wake?: number; ease?: number; generals?: General[]; offer?: { name: string; kind: GenKind }[]; call?: { at: number; until: number }; known?: Known[]; met?: number[]; helped?: number; policies?: string[]; cards?: string[] }
 export interface March { id: number; owner: number; from: number; to: number; path: number[]; leg: number; troops: number; left: number; legTime: number; cut: boolean; back?: boolean; pace?: number; give?: boolean; gen?: number; air?: boolean; shot?: boolean }
 /** 날아가는 미사일 */
 export interface Strike { id: number; owner: number; from: number; to: number; t: number; time: number }
 /** 진행 중인 전투. n·mul은 공격 측 인원과 전투 배수, luck은 방어 측 운, k는 소모 속도 */
 export interface Battle { id: number; region: number; by: number; from: number; back: number[]; n: number; mul: number; luck: number; k: number; t: number; n0: number; troops0: number; d0: number; gen?: number }
-export interface GameEvent { t: number; type: 'win' | 'fail' | 'lost' | 'held' | 'dead' | 'end' | 'era' | 'built' | 'siege' | 'launch' | 'blast' | 'shot' | 'drop' | 'pact' | 'break' | 'offer' | 'sos' | 'aid' | 'area'; region: number; by: number; vs: number; a: number; b: number; left: number; city?: 'kept' | 'lost'; gen?: number; x?: number; y?: number; h?: number }
+export interface GameEvent { t: number; type: 'win' | 'fail' | 'lost' | 'held' | 'dead' | 'end' | 'era' | 'built' | 'siege' | 'launch' | 'blast' | 'shot' | 'drop' | 'pact' | 'break' | 'offer' | 'sos' | 'aid' | 'area' | 'policy'; region: number; by: number; vs: number; a: number; b: number; left: number; city?: 'kept' | 'lost'; gen?: number; x?: number; y?: number; h?: number }
 export interface State { v: 3; t: number; seed: number; nextId: number; regions: Region[]; players: Player[]; marches: March[]; battles: Battle[]; strikes: Strike[]; events: GameEvent[]; winner: number; map?: string; net?: boolean; held?: number[]; pacts?: [number, number][]; truces?: { a: number; b: number; until: number }[]; offers?: { from: number; to: number; until: number }[]; asked?: Record<string, number>; level?: number; duel?: boolean; tut?: number }
 
 /** 밸런스 수치는 전부 여기서 조정한다. 생산·소비는 모두 분당. */
@@ -64,12 +64,13 @@ export const RULES = {
   // 레벨별 건설비 배수. 목재는 조금만 늘고, 남기 쉬운 금과 철이 많이 든다
   buildCost: { gold: [1, 3.5, 9], iron: [1, 3, 6], wood: [1, 1.4, 1.8], food: [1, 1, 1], sci: [1, 1, 1] } as Record<Res, number[]>,
   eraPower: 0.1, eraCost: [90, 480],
-  // 도시: 시대별 한도, 두 번째부터 드는 금(번째마다 이만큼씩 더), 기본 칸 수, 일반 땅보다 높은 방어력
-  cities: [2, 3, 5], cityGold: 150, citySlots: 6, cityGuard: 100,
+  // 도시: 시대별 한도, 땅 몇 곳마다 한도가 1씩 더 느는지, 두 번째부터 드는 금(번째마다 이만큼씩 더), 기본 칸 수, 일반 땅보다 높은 방어력
+  cities: [2, 3, 5], cityLand: 6, cityGold: 150, citySlots: 6, cityGuard: 100,
   // 동맹: 최대 수, 깬 뒤 서로 못 치는 시간, 같은 나라에 다시 제안하기까지, 제안이 유효한 시간, 지원 요청 간격(초)
   pact: { max: 2, truce: 30, again: 30, wait: 40, help: 60 },
   areaMen: 50,   // 지역을 다 차지하면 땅 하나마다 분당 이만큼 수도에 병력이 더 나온다
   sight: { land: 2, ally: 1, port: [180, 280, 380], air: .6 },   // 시야: 내 땅과 동맹 땅에서 몇 칸, 항구 레벨별 바닷길, 공항 사거리의 몇 배
+  policy: { cost: 150, max: 10, show: 3 },   // 정책: n번째는 지식 cost×n, 고를 수 있는 총 개수, 한 번에 보여 줄 카드 수
   buildQueue: 3,   // 도시마다 예약할 수 있는 건물 수
   // 장군: 인원(0이면 기능을 닫는다. 1로 바꾸면 다시 열림), 맡는 범위(칸), 직접 움직인 땅을 비켜 주는 시간(초)
   levelMen: [.4, .5, 1],   // 난이도별 AI 병력 생산
@@ -94,6 +95,42 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   airport: { name: '공항', era: 2, cost: { gold: 300, wood: 40, iron: 120 }, text: '미사일 폭격과 공수' },
   sam: { name: '사드', era: 2, free: true, cost: { gold: 300, iron: 140 }, text: '범위 안으로 날아오는 미사일과 수송기 격추' },
 };
+/** 정책이 바꾸는 것들. 모두 0이 기본이고, 여러 정책을 고르면 더한다 */
+export interface Perk { men: number; limit: number; gold: number; sci: number; atk: number; def: number; speed: number; hold: number; build: number; cities: number; cross: number; home: number; air: number }
+const NO_PERK: Perk = { men: 0, limit: 0, gold: 0, sci: 0, atk: 0, def: 0, speed: 0, hold: 0, build: 0, cities: 0, cross: 0, home: 0, air: 0 };
+export interface Policy { name: string; good: string; bad: string; era?: number; perk: Partial<Perk> }
+export const POLICIES: Record<string, Policy> = {
+  draft: { name: '총동원', good: '병력 생산 +25%', bad: '금 −15%', perk: { men: .25, gold: -.15 } },
+  army: { name: '상비군', good: '병력 한도 +20%', bad: '금 −10%', perk: { limit: .2, gold: -.1 } },
+  fort: { name: '요새화', good: '방어력 +20%', bad: '이동 속도 −10%', perk: { def: .2, speed: -.1 } },
+  strike: { name: '공세', good: '공격력 +12%', bad: '방어력 −10%', perk: { atk: .12, def: -.1 } },
+  blitz: { name: '전격전', good: '이동 속도 +25%', bad: '방어력 −10%', perk: { speed: .25, def: -.1 } },
+  rule: { name: '군정', good: '점령 속도 +60%', bad: '지식 −15%', perk: { hold: .6, sci: -.15 } },
+  trade: { name: '교역', good: '금 +30%', bad: '병력 생산 −10%', perk: { gold: .3, men: -.1 } },
+  study: { name: '학문', good: '지식 +35%', bad: '병력 생산 −10%', perk: { sci: .35, men: -.1 } },
+  urban: { name: '도시 계획', good: '도시 한도 +2', bad: '병력 한도 −5%', perk: { cities: 2, limit: -.05 } },
+  works: { name: '대공사', good: '건설 시간 절반', bad: '금 −10%', perk: { build: .5, gold: -.1 } },
+  marine: { name: '도하 훈련', good: '강과 바다를 건너도 공격력이 안 줄어', bad: '방어력 −5%', perk: { cross: 1, def: -.05 } },
+  home: { name: '향토방위', good: '져도 병력 40%가 살아 돌아와 (원래 20%)', bad: '공격력 −5%', perk: { home: .2, atk: -.05 } },
+  wing: { name: '항공 우선', good: '공항을 두 배 자주 써', bad: '방어력 −5%', era: 2, perk: { air: .5, def: -.05 } },
+};
+/** p가 고른 정책을 모두 더한 효과 */
+export function perk(s: State, p: number): Perk {
+  const l = s.players[p]?.policies; if (!l?.length) return NO_PERK; const o = { ...NO_PERK };
+  for (const id of l) for (const [k, v] of Object.entries(POLICIES[id]?.perk ?? {})) o[k as keyof Perk] += v!; return o;
+}
+export const policyCost = (s: State, p: number) => RULES.policy.cost * ((s.players[p].policies?.length ?? 0) + 1);
+/** 고를 카드가 없으면 새로 뽑아 둔다. 지식이 모자라도 미리 볼 수 있다 */
+function deal(s: State, p: Player) {
+  if (s.duel || p.kind === 'minor' || p.era < 1 || p.cards?.length || (p.policies?.length ?? 0) >= RULES.policy.max) return;
+  const left = Object.keys(POLICIES).filter(id => !p.policies?.includes(id) && p.era >= (POLICIES[id].era ?? 0)); p.cards = [];
+  while (p.cards.length < RULES.policy.show && left.length) p.cards.push(left.splice(Math.floor(rand(s) * left.length), 1)[0]);
+}
+export function adopt(s: State, p: number, id: string): boolean {
+  const pl = s.players[p], c = policyCost(s, p); if (s.winner >= 0 || !pl.alive || !pl.cards?.includes(id) || pl.stock.sci < c) return false;
+  pl.stock.sci -= c; (pl.policies ??= []).push(id); pl.cards = undefined; deal(s, pl);
+  s.events.push({ t: s.t, type: 'policy', region: pl.capital, by: p, vs: -1, a: Object.keys(POLICIES).indexOf(id), b: 0, left: 0 }); return true;
+}
 export const MAX_LEVEL = 3, BUILD_SEC = 20;
 export const maxLevel = (id: BuildingId) => BUILDINGS[id].max ?? MAX_LEVEL;
 /** 특산물: 종류마다 금 +3%에 고유 효과 */
@@ -352,13 +389,16 @@ export function slotInfo(s: State, r: number): { n: number; why: string[] } {
   const why = [`기본 ${RULES.citySlots}칸`]; if (g.cap >= 15000) why.push('큰 도시 +1'); if (g.owner >= 0 && s.players[g.owner].capital === r) why.push('수도 +1');
   return { n: RULES.citySlots - 1 + why.length, why };
 }
-export const cityCap = (s: State, p: number) => s.players[p].kind === 'minor' ? 1 : RULES.cities[s.players[p].era];
+export const cityCap = (s: State, p: number) => s.players[p].kind === 'minor' ? 1 : RULES.cities[s.players[p].era] + Math.floor(landsOf(s, p) / RULES.cityLand) + perk(s, p).cities;
+const landsOf = (s: State, p: number) => { let n = 0; for (const g of s.regions) if (g.owner === p) n++; return n; };
+/** 땅을 몇 곳 더 차지하면 도시 한도가 느는지 */
+export const cityNext = (s: State, p: number) => RULES.cityLand - landsOf(s, p) % RULES.cityLand;
 export const citiesOf = (s: State, p: number) => s.regions.map((_, i) => i).filter(i => s.regions[i].owner === p && s.regions[i].city);
 export const foundCost = (s: State, p: number) => RULES.cityGold * Math.max(1, citiesOf(s, p).length);
 /** 일반 땅을 도시로 키울 수 없으면 이유를 돌려준다 */
 export function foundBlock(s: State, p: number, r: number): string | null {
   const g = s.regions[r], n = citiesOf(s, p).length; if (g.owner !== p) return '내 땅이 아니야'; if (g.city) return '이미 도시야'; if (g.hold < 1) return '점령이 끝나야 해';
-  if (n >= cityCap(s, p)) return s.players[p].era < 2 ? `도시 한도 ${n}개가 찼어. 시대를 발전시키면 늘어나` : `도시 한도 ${n}개가 찼어`;
+  if (n >= cityCap(s, p)) return `도시 한도 ${cityCap(s, p)}개가 찼어. 땅을 ${cityNext(s, p)}곳 더 차지하면 늘어나`;
   return s.players[p].stock.gold >= foundCost(s, p) ? null : '금이 모자라';
 }
 export function foundCity(s: State, p: number, r: number): boolean {
@@ -393,7 +433,7 @@ export function build(w: World, s: State, p: number, r: number, id: BuildingId):
   if (!BUILDINGS[id] || buildBlock(w, s, p, r, id)) return false;
   const g = s.regions[r], lv = (g.b[id] ?? 0) + 1, c = buildCost(id, lv);
   for (const k of Object.keys(c) as Res[]) s.players[p].stock[k] -= c[k]!;
-  const time = BUILD_SEC * lv; g.job = { id, left: time, time }; return true;
+  const time = BUILD_SEC * lv * (1 - perk(s, p).build); g.job = { id, left: time, time }; return true;
 }
 /** 짓는 중인 것과 예약까지 다 끝났을 때의 건물 레벨 */
 export function planned(g: Region): Partial<Record<BuildingId, number>> { const o = { ...g.b }; for (const id of [...(g.job ? [g.job.id] : []), ...(g.queue ?? [])]) o[id] = (o[id] ?? 0) + 1; return o; }
@@ -465,7 +505,7 @@ export function sendGroup(w: World, s: State, p: number, from: { r: number; n: n
 }
 /** 강·바다·하늘로 쳐들어갈 때 공격 배수. 항구에서 떠나면 항구 레벨만큼 나아진다 */
 export function crossMul(w: World, s: State, p: number, last: number, at: number, air = false): number {
-  if (air) return RULES.air.liftPower; const e = w.adj[last].find(x => x.to === at); if (e && e.kind !== 'sea') return RULES.crossing[e.kind];
+  if (air) return RULES.air.liftPower; if (perk(s, p).cross) return 1; const e = w.adj[last].find(x => x.to === at); if (e && e.kind !== 'sea') return RULES.crossing[e.kind];
   const g = s.regions[last], lv = g.owner === p ? g.b.port ?? 0 : 0; return lv ? RULES.port.power[lv - 1] : RULES.crossing.sea;
 }
 /** 전투를 포기하고 온 길로 물러난다. 일부를 잃는다. */
@@ -492,7 +532,7 @@ export function bonus(w: World, s: State, p: number) {
   o.recruit += RULES.landMen * Math.max(0, o.lands - 1);
   return o;
 }
-export function speed(w: World, s: State, p: number, r: number): number { const g = s.regions[r]; return (1 + (g.owner === p ? 0.2 * reach(w, s, r).road : 0)) * (1 + bonus(w, s, p).speed); }
+export function speed(w: World, s: State, p: number, r: number): number { const g = s.regions[r]; return (1 + (g.owner === p ? 0.2 * reach(w, s, r).road : 0)) * (1 + bonus(w, s, p).speed) * (1 + perk(s, p).speed); }
 /** 이 땅에 힘이 닿는 건물 레벨. 도시의 생산 건물과 역참은 맞닿은 내 땅까지 미치고, 여럿이면 가장 높은 것만 친다 */
 export function reach(w: World, s: State, r: number) {
   const o = { farm: 0, mill: 0, mine: 0, market: 0, road: 0 }, me = s.regions[r].owner; if (me < 0) return o;
@@ -515,8 +555,8 @@ export function totals(w: World, s: State, p: number) {
   s.regions.forEach((g, i) => { if (g.owner !== p) return; regions++; pop += g.pop; troops += g.troops; halls += g.b.hall ?? 0; const y = yields(w, s, i); for (const k in make) make[k as Res] += y[k as Res]; });
   for (const m of s.marches) if (m.owner === p) troops += m.troops;
   for (const b of s.battles) if (b.by === p) troops += b.n;
-  const x = bonus(w, s, p); make.gold *= 1 + x.gold; make.food *= 1 + x.food; make.iron *= 1 + x.iron; make.sci *= 1 + x.sci;
-  const foodUse = pop / 1000 * RULES.popFood, limit = Math.floor(RULES.armyBase + pop * RULES.armyPerPop + halls * RULES.hallMen);
+  const x = bonus(w, s, p); make.gold *= 1 + x.gold; make.food *= 1 + x.food; make.iron *= 1 + x.iron; make.sci *= 1 + x.sci; const k = perk(s, p); make.gold *= 1 + k.gold; make.sci *= 1 + k.sci;
+  const foodUse = pop / 1000 * RULES.popFood, limit = Math.floor((RULES.armyBase + pop * RULES.armyPerPop + halls * RULES.hallMen) * (1 + k.limit));
   return { regions, pop, troops, limit, make, foodUse, net: { ...make, food: make.food - foodUse } as Stock };
 }
 export function cityMax(w: World, s: State, r: number): number {
@@ -526,14 +566,14 @@ export function cityMax(w: World, s: State, r: number): number {
 const eraMul = (s: State, p: number) => p < 0 ? 1 : 1 + RULES.eraPower * s.players[p].era;
 /** 방어 배수: 지형 × 성벽 × 시대. 점령이 끝나지 않은 땅은 지형·성벽 효과가 없다 */
 export function defence(w: World, s: State, r: number): number {
-  const g = s.regions[r]; return (g.hold >= 1 ? RULES.terrain[w.map.regions[r].terrain] * (1 + .15 * (g.b.wall ?? 0)) : 1) * (led(w, s, g.owner, r, 'def') ? 1.15 : 1) * eraMul(s, g.owner);
+  const g = s.regions[r]; return (g.hold >= 1 ? RULES.terrain[w.map.regions[r].terrain] * (1 + .15 * (g.b.wall ?? 0)) : 1) * (led(w, s, g.owner, r, 'def') ? 1.15 : 1) * (1 + perk(s, g.owner).def) * eraMul(s, g.owner);
 }
 export function guards(s: State, r: number): number { return s.regions[r].def + s.regions[r].troops; }
 
 /** 초당 점령도 상승. 그 자리에 있는 인원수에 비례하고, 비어 있으면 멈춘다. */
 export function holdRate(w: World, s: State, p: number, r: number, troops: number): number {
   const hall = Math.max(...[r, ...w.adj[r].map(e => e.to)].map(k => s.regions[k].owner === p ? s.regions[k].b.hall ?? 0 : 0));
-  return troops < 1 ? 0 : Math.min(1 / RULES.holdMinSec, troops / 1000 * RULES.holdPerThousand * (1 + .5 * hall) * (led(w, s, p, r, 'occ') ? 1.5 : 1));
+  return troops < 1 ? 0 : Math.min(1 / RULES.holdMinSec, troops / 1000 * RULES.holdPerThousand * (1 + .5 * hall) * (led(w, s, p, r, 'occ') ? 1.5 : 1) * (1 + perk(s, p).hold));
 }
 
 // ── 항공: 미사일, 공수, 사드 ──
@@ -544,7 +584,7 @@ export function airBlock(s: State, p: number, r: number, kind: 'missile' | 'lift
   return kind === 'missile' ? (canPay(s.players[p], RULES.air.cost) ? null : '자원 부족') : g.troops >= 1 ? null : '병력이 없어';
 }
 const airTarget = (w: World, s: State, p: number, a: number, b: number) => a !== b && w.live(b) && w.gap(a, b) <= airRange(s, a);
-const usedAir = (s: State, r: number) => { const g = s.regions[r]; g.airReady = s.t + RULES.air.cool[g.b.airport! - 1]; };
+const usedAir = (s: State, r: number) => { const g = s.regions[r]; g.airReady = s.t + RULES.air.cool[g.b.airport! - 1] * (1 - perk(s, g.owner).air); };
 export function launch(w: World, s: State, p: number, from: number, to: number): Strike | null {
   if (s.winner >= 0 || airBlock(s, p, from, 'missile') || !airTarget(w, s, p, from, to) || s.regions[to].owner === p || friend(s, p, s.regions[to].owner)) return null;
   const c = RULES.air.cost; for (const k of Object.keys(c) as Res[]) s.players[p].stock[k] -= c[k]!; usedAir(s, from);
@@ -582,12 +622,12 @@ export interface Muster { men: number; rate: Map<number, number>; stop: string }
 /** 구역 하나가 분당 생산하는 병력. 수도는 병영이 없어도 조금 나온다. */
 export function musterRate(w: World, s: State, r: number, extra = bonus(w, s, s.regions[r].owner).recruit): number {
   const g = s.regions[r]; if (g.owner < 0 || g.hold < 1) return 0;
-  return ((g.b.barracks ?? 0) * RULES.barracksMen + (s.players[g.owner].capital === r ? RULES.capitalMen : 0)) * (1 + extra) * (led(w, s, g.owner, r, 'rec') ? 1.2 : 1) * (s.players[g.owner].ease ?? (s.players[g.owner].kind === 'human' ? 1 : w.aiMen[s.level ?? 2]));
+  return ((g.b.barracks ?? 0) * RULES.barracksMen + (s.players[g.owner].capital === r ? RULES.capitalMen : 0)) * (1 + extra) * (led(w, s, g.owner, r, 'rec') ? 1.2 : 1) * (1 + perk(s, g.owner).men) * (s.players[g.owner].ease ?? (s.players[g.owner].kind === 'human' ? 1 : w.aiMen[s.level ?? 2]));
 }
 export function muster(w: World, s: State, p: number, t = totals(w, s, p)): Muster {
   const o: Muster = { men: 0, rate: new Map(), stop: '' }, x = bonus(w, s, p).recruit;
   if (t.troops >= t.limit) { o.stop = '병력 한도까지 찼어'; return o; }
-  const extra = areasOf(w, s, p).reduce((n, a) => n + areaMen(w, a), 0) * (s.players[p].kind === 'human' ? 1 : w.aiMen[s.level ?? 2]), cap = s.players[p].capital;
+  const extra = areasOf(w, s, p).reduce((n, a) => n + areaMen(w, a), 0) * (s.players[p].kind === 'human' ? 1 : w.aiMen[s.level ?? 2]) * (1 + perk(s, p).men), cap = s.players[p].capital;
   s.regions.forEach((g, i) => { if (g.owner !== p) return; const n = musterRate(w, s, i, x) + (i === cap && g.hold >= 1 ? extra : 0); if (n > 0) { o.rate.set(i, n); o.men += n; } });
   return o;
 }
@@ -618,7 +658,7 @@ export interface Forecast { atkMul: number; defMul: number; ratio: number; chanc
 export function forecast(w: World, s: State, path: number[], n: number): Forecast { return forecastGroup(w, s, [{ path, n }]); }
 export function forecastGroup(w: World, s: State, parts: { path: number[]; n: number; air?: boolean }[]): Forecast {
   const to = parts[0].path[parts[0].path.length - 1], n = parts.reduce((q, x) => q + x.n, 0);
-  const by = s.regions[parts[0].path[0]].owner, power = parts.reduce((q, x) => q + x.n * crossMul(w, s, by, x.path[x.path.length - 2], to, x.air) * (s.regions[x.path[0]].cut ? RULES.cutPower : 1), 0) * eraMul(s, by);
+  const by = s.regions[parts[0].path[0]].owner, power = parts.reduce((q, x) => q + x.n * crossMul(w, s, by, x.path[x.path.length - 2], to, x.air) * (s.regions[x.path[0]].cut ? RULES.cutPower : 1), 0) * eraMul(s, by) * (1 + perk(s, by).atk);
   const atkMul = power / Math.max(1e-9, n), defMul = defence(w, s, to);
   const mine = battleAt(s, to), a = n * atkMul + (mine && mine.by === by ? mine.n * mine.mul : 0), d = guards(s, to) * defMul, ratio = d > 0 ? a / d : 99;
   // 양쪽 운이 각각 0.9~1.1 균등분포일 때 a*u > d*v 인 확률
@@ -643,7 +683,7 @@ export function battleOdds(w: World, s: State, b: Battle): number {
   const [a, d] = powers(w, s, b); let win = 0; const N = 20; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (a * (.9 + .2 * (i + .5) / N) > d * (.9 + .2 * (j + .5) / N)) win++; return win / N / N;
 }
 function retreat(w: World, s: State, p: number, at: number, n: number, prefer = -1) {
-  n = Math.floor(n * RULES.retreat); if (n < 1) return;
+  n = Math.floor(n * (RULES.retreat + perk(s, p).home)); if (n < 1) return;
   const own = w.adj[at].map(e => e.to).filter(i => s.regions[i].owner === p);
   const to = s.regions[prefer]?.owner === p ? prefer : own[0];
   if (to !== undefined) s.regions[to].troops += n;
@@ -662,7 +702,7 @@ function checkAlive(s: State, p: number) {
 /** 군단이 남의 땅에 도착했을 때. 이미 다른 나라가 싸우고 있으면 false를 돌려주고 기다린다. */
 function engage(w: World, s: State, m: March, at: number, last: number): boolean {
   const luck = () => 1 - RULES.luck + rand(s) * 2 * RULES.luck, g = s.regions[at];
-  const mul = crossMul(w, s, m.owner, last, at, m.air) * (m.cut ? RULES.cutPower : 1) * (genOf(s, m.owner, m.gen)?.kind === 'atk' ? 1.1 : 1) * eraMul(s, m.owner) * luck();
+  const mul = crossMul(w, s, m.owner, last, at, m.air) * (m.cut ? RULES.cutPower : 1) * (genOf(s, m.owner, m.gen)?.kind === 'atk' ? 1.1 : 1) * eraMul(s, m.owner) * (1 + perk(s, m.owner).atk) * luck();
   let b = battleAt(s, at); if (b && b.by !== m.owner) return false;
   if (b) { b.mul = (b.mul * b.n + mul * m.troops) / (b.n + m.troops); b.n += m.troops; b.n0 += m.troops; }
   else {
@@ -732,7 +772,7 @@ export function step(w: World, s: State, dt: number) {
     const t = totals(w, s, p.id); count[p.id] = t.regions; grow[p.id] = 1 + bonus(w, s, p.id).growth; short[p.id] = t.net.food < t.make.food * .2;
     for (const k of Object.keys(t.net) as Res[]) { p.stock[k] += t.net[k] * dt / 60; if (p.stock[k] < 0) { p.stock[k] = 0; if (k === 'food') grow[p.id] = 0; } }
     if (t.net.food > 0) grow[p.id] *= 1 + Math.min(RULES.foodGrowth, t.net.food / Math.max(1, t.foodUse) * 2);
-    if (tick) runMuster(w, s, p.id, t, 2);
+    if (tick) deal(s, p); if (tick) runMuster(w, s, p.id, t, 2);
   }
   if (tick) runAreas(w, s);
   const war = new Set(s.battles.map(b => b.region));

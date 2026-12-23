@@ -1,5 +1,5 @@
 // 화면과 입력. 게임 상태는 engine의 명령으로만 바꾼다.
-import { RULES, sendGroup, fronts, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, citiesOf, foundCost, foundBlock, foundCity, dropCity, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, newGame, newMatch, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
+import { RULES, sendGroup, fronts, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, cityNext, perk, POLICIES, policyCost, adopt, citiesOf, foundCost, foundBlock, foundCity, dropCity, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, newGame, newMatch, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
 import { Net, SEATS } from './net.js';
 import { LEVELS, askHelp, askJoin, runAI } from './ai.js';
 import { STEPS, BUNDLE, TIPS, newTutorial, tutorialWorld } from './tutorial.js';
@@ -1257,7 +1257,7 @@ const CMD = {
     group: (s, p, l, b) => sendGroup(w, s, p, l.filter(x => own(s, p, x.r) && x.n >= 1).map(x => ({ r: x.r, n: x.n })), b),
     recall: (s, p, id) => !!recall(s, p, id), withdraw: (s, p, id) => !!withdraw(w, s, p, id),
     build: (s, p, r, id) => own(s, p, r) && Object.hasOwn(BUILDINGS, id) ? orderBuild(w, s, p, r, id) : null, unqueue: (s, p, r, i) => unqueue(s, p, r, i), demolish: (s, p, r, id) => demolish(s, p, r, id),
-    found: (s, p, r) => foundCity(s, p, r), drop: (s, p, r) => dropCity(s, p, r), era: (s, p) => advanceEra(s, p),
+    found: (s, p, r) => foundCity(s, p, r), drop: (s, p, r) => dropCity(s, p, r), era: (s, p) => advanceEra(s, p), policy: (s, p, id) => adopt(s, p, id),
     rally: (s, p, r) => { s.players[p].rally = r >= 0 && own(s, p, r) ? r : -1; },
     launch: (s, p, a, b) => launch(w, s, p, a, b), lift: (s, p, a, b, n) => own(s, p, a) && n >= 1 && airlift(w, s, p, a, b, n),
     invite: (s, p, q) => invite(s, p, q), accept: (s, p, q) => s.offers?.some(o => o.from === q && o.to === p) ? join(w, s, q, p) : false, decline: (s, p, q) => decline(s, q, p), breakup: (s, p, q) => breakPact(s, p, q),
@@ -1665,7 +1665,7 @@ function panelAll() {
     }
     const mode = to >= 0 ? (S.regions[to].owner === ME || pal(to) ? 'move' : 'attack') : S.regions[sel].owner === ME ? 'own' : 'info', g = S.regions[sel];
     const hostile = S.regions[sel].owner >= 0 && S.regions[sel].owner !== ME ? relation(S.regions[sel].owner) : '', hot = mode === 'own' && alliesOf(S, ME).length > 0 && S.battles.some(b => b.region === sel);
-    const k = [mode, hid(sel), hostile, hot, sel, from, to, sending, mode === 'own' ? [tab, S.players[ME].rally === sel, JSON.stringify([g.b, g.queue]), g.job?.id, g.city, !!foundBlock(S, ME, sel), citiesOf(S, ME).length, g.hold >= 1, !!g.b.airport, S.players[ME].era, gens().map(q => q.id + ':' + q.at).join('|'), slots(S, sel), g.troops >= 1] : ''].join();
+    const k = [mode, hid(sel), S.players[S.regions[to >= 0 ? to : sel].owner]?.policies?.length, hostile, hot, sel, from, to, sending, mode === 'own' ? [tab, S.players[ME].rally === sel, JSON.stringify([g.b, g.queue]), g.job?.id, g.city, !!foundBlock(S, ME, sel), citiesOf(S, ME).length, g.hold >= 1, !!g.b.airport, S.players[ME].era, gens().map(q => q.id + ':' + q.at).join('|'), slots(S, sel), g.troops >= 1] : ''].join();
     if (k !== key) {
         key = k;
         build(mode);
@@ -1768,6 +1768,8 @@ function build(mode) {
         h += '<p class="note" id="iN"></p>';
     if ((mode === 'info' || mode === 'attack') && !hid(r) && S.regions[r].owner >= 0 && S.regions[r].owner !== ME && !S.duel)
         h += pal(r) ? '<div class="row"><button id="pDip">동맹 메뉴</button></div>' : `<div class="row"><button id="pAsk">${esc(S.players[S.regions[r].owner].name)}에 동맹 신청</button></div><p class="note" id="asN"></p>`;
+    if ((mode === 'info' || mode === 'attack') && !hid(r) && S.players[S.regions[r].owner]?.policies?.length)
+        h += `<p class="note">정책: ${S.players[S.regions[r].owner].policies.map(id => `${POLICIES[id].name}(${POLICIES[id].good})`).join(', ')}</p>`;
     if (w.areaOf[r] >= 0 && mode !== 'move')
         h += '<p class="area" id="arN"></p>';
     if (mode === 'own' && alliesOf(S, ME).length && S.battles.some(b => b.region === r))
@@ -1924,7 +1926,7 @@ function live(mode) {
     $('oB').style.width = pc + '%';
     $('oB').style.background = pc >= 70 ? 'var(--good)' : pc >= 35 ? '#d99a1c' : 'var(--bad)';
     put('oP', f.survivors ? `승률. 이기면 약 <b>${num(f.survivors)}명</b>이 들어가<br>전투 약 ${Math.ceil(f.time)}초, 점령 약 ${Math.ceil(1 / holdRate(w, S, ME, to, f.survivors))}초` : '승률. 병력이 모자라');
-    const mods = [kind === 'river' ? '강 건너기 80%' : kind === 'sea' ? `바다 건너기 ${Math.round(crossMul(w, S, ME, last, to) * 100)}%` : '', S.regions[from].cut ? '고립된 군단 80%' : ''].filter(Boolean).join(', ');
+    const mods = [perk(S, ME).cross ? '' : kind === 'river' ? '강 건너기 80%' : kind === 'sea' ? `바다 건너기 ${Math.round(crossMul(w, S, ME, last, to) * 100)}%` : '', S.regions[from].cut ? '고립된 군단 80%' : ''].filter(Boolean).join(', ');
     put('oN', stay + (mods ? `<br>공격력 감소: ${mods}` : ''));
 }
 // ── 상단, 내정, 순위, 소식 ──
@@ -1945,7 +1947,7 @@ function dip(q) {
     dipOf = q;
     const p = S.players[q], land = S.regions.filter(g => g.owner === q).length, pals = alliesOf(S, q).filter(i => i !== ME), rel = relation(q), why = pactBlock(S, ME, q), wait = Math.ceil(askWait(S, ME, q)), asked = S.offers?.some(o => o.from === ME && o.to === q), near = S.regions.some((g, i) => g.owner === ME && w.adj[i].some(e => S.regions[e.to].owner === q));
     put('dName', `<i style="background:${color(q)}"></i>${esc(p.name)}`);
-    let h = `<p>${p.kind === 'minor' ? '소국' : ERAS[p.era] + ' 시대'} · 땅 ${land}곳${near ? ' · 나와 맞닿아 있어' : ''}</p><p>동맹: ${pals.length ? pals.map(i => esc(S.players[i].name)).join(', ') : '없음'}</p>`;
+    let h = `<p>${p.kind === 'minor' ? '소국' : ERAS[p.era] + ' 시대'} · 땅 ${land}곳${near ? ' · 나와 맞닿아 있어' : ''}</p><p>동맹: ${pals.length ? pals.map(i => esc(S.players[i].name)).join(', ') : '없음'}</p>${p.policies?.length ? `<p>정책: ${p.policies.map(id => POLICIES[id].name).join(', ')}</p>` : ''}`;
     if (rel === '동맹')
         h += `<p class="make"><b>내 동맹이야.</b> 서로 공격하지 못하고, 서로의 땅을 지나갈 수 있어.</p><div class="row"><button data-do="help">도와줘</button><button data-do="join">같이 치자</button></div><p class="note">도와줘: 공격받는 내 땅에 지원군을 보내 줘. 도착하면 내 병력이 돼.<br>같이 치자: 찍어 준 땅을 동맹도 공격해. 먼저 점령한 쪽이 땅을 가져.</p><div class="row"><button data-do="break" class="warn">동맹 깨기</button></div>`;
     else {
@@ -2132,7 +2134,9 @@ function refresh() {
     $('bEra').hidden = !p.alive || c === undefined || p.stock.sci < c || S.winner >= 0;
     if (c !== undefined)
         put('bEra', `${ERAS[p.era + 1]} 시대로 발전`);
-    $('bHire').hidden = !$('bEra').hidden || S.winner >= 0 || !p.alive || gens().length >= genCap(S, ME);
+    $('bPol').hidden = !$('bEra').hidden || !p.alive || S.winner >= 0 || !p.cards?.length || p.stock.sci < policyCost(S, ME);
+    put('bPol', '정책 고르기');
+    $('bHire').hidden = !$('bEra').hidden || !$('bPol').hidden || S.winner >= 0 || !p.alive || gens().length >= genCap(S, ME);
     put('bHire', '장군 뽑기');
     const cn = S.players.map(q => ({ q, n: 0 }));
     for (const g of S.regions)
@@ -2151,15 +2155,49 @@ function refresh() {
     put('bPause', speed ? '정지' : '계속');
     $('bPause').classList.toggle('go', !speed);
 }
+/** 고른 정책 목록 */
+const taken = (q) => { const l = S.players[q].policies ?? []; return l.length ? `<ul class="pols">${l.map(id => `<li><b>${POLICIES[id].name}</b> ${POLICIES[id].good}, ${POLICIES[id].bad}</li>`).join('')}</ul>` : ''; };
+/** 정책 카드 세 장. 지식이 모자라면 미리 보기만 된다 */
+let polKey = '';
+function policies() {
+    if (!S || S.duel || !S.players[ME].alive || S.winner >= 0)
+        return;
+    const p = S.players[ME];
+    if (!p.cards?.length) {
+        say(p.era < 1 ? '정책은 중세 시대부터 고를 수 있어' : '정책을 다 골랐어');
+        return;
+    }
+    polKey = '';
+    polView();
+    if (!modal('polBox').open)
+        modal('polBox').showModal();
+}
+function polView() {
+    if (!S)
+        return;
+    const p = S.players[ME], c = policyCost(S, ME), ok = p.stock.sci >= c, k = [p.cards, ok, ok ? 0 : Math.floor(p.stock.sci)].join();
+    if (k === polKey)
+        return;
+    polKey = k;
+    put('poT', `하나를 고르면 이번 판 내내 가. 지식 <b>${num(c)}</b> 필요${ok ? '' : `, 지금 ${num(p.stock.sci)}`}${p.era < 2 ? `<br><small>산업 시대 발전에도 지식 ${RULES.eraCost[1]}이 들어. 무엇을 먼저 할지 네가 정해.</small>` : ''}`);
+    put('poL', (p.cards ?? []).map(id => `<button data-po="${id}"${ok ? '' : ' disabled'}><b>${POLICIES[id].name}</b><span class="up">${POLICIES[id].good}</span><span class="dn">${POLICIES[id].bad}</span></button>`).join(''));
+    put('poH', p.policies?.length ? `<h3>고른 정책</h3>${taken(ME)}` : '');
+    $('poL').querySelectorAll('[data-po]').forEach(b => b.onclick = () => { if (S && act('policy', b.dataset.po)) {
+        modal('polBox').close();
+        refresh();
+    } });
+}
 const realm = () => veil(realmAll);
 function realmAll() {
     if (!S)
         return;
     const p = S.players[ME], t = totals(w, S, ME), use = { food: t.foodUse }, c = RULES.eraCost[p.era];
     const own = citiesOf(S, ME).sort((a, b) => +(p.capital === b) - +(p.capital === a) || S.regions[b].pop - S.regions[a].pop), cap = cityCap(S, ME);
-    let h = `<h3>내 도시 ${own.length}/${cap}</h3>${own.map(i => { const g = S.regions[i], n = slots(S, i), l = Object.keys(g.b), left = Math.max(0, n - filled(g) - (g.job && !g.b[g.job.id] && !BUILDINGS[g.job.id].free ? 1 : 0)); return `<section class="town"><button data-c="${i}" aria-expanded="${openCity === i}"><b>${p.capital === i ? '★ ' : ''}${R[i].name}</b><span class="${left ? 'free' : ''}">${left ? `빈칸 ${left}` : '꽉 참'}</span><span class="tags">${l.map(id => `<i style="background:${SITE[id]}">${label(id, g.b[id])}</i>`).join('')}${g.job ? `<i class="wip">${BUILDINGS[g.job.id].name} ${Math.ceil(g.job.left)}초</i>` : ''}${l.length || g.job ? '' : '아직 건물이 없어'}</span></button>${openCity === i ? `<div class="inner">${cityTab(i)}<div class="row"><button data-see="${i}">지도에서 보기</button></div></div>` : ''}</section>`; }).join('')}${own.length < cap ? `<p>도시를 ${cap - own.length}개 더 세울 수 있어. 다음 도시는 금 ${foundCost(S, ME)}. 지도에서 내 땅을 누르고 <b>도시로 키우기</b>를 눌러.</p>` : p.era < 2 ? '<p>시대를 발전시키면 도시를 더 세울 수 있어.</p>' : ''}<p>일반 땅 ${t.regions - own.length}곳은 자원과 병력을 알아서 보태고 있어.</p>`;
+    let h = `<h3>내 도시 ${own.length}/${cap}</h3>${own.map(i => { const g = S.regions[i], n = slots(S, i), l = Object.keys(g.b), left = Math.max(0, n - filled(g) - (g.job && !g.b[g.job.id] && !BUILDINGS[g.job.id].free ? 1 : 0)); return `<section class="town"><button data-c="${i}" aria-expanded="${openCity === i}"><b>${p.capital === i ? '★ ' : ''}${R[i].name}</b><span class="${left ? 'free' : ''}">${left ? `빈칸 ${left}` : '꽉 참'}</span><span class="tags">${l.map(id => `<i style="background:${SITE[id]}">${label(id, g.b[id])}</i>`).join('')}${g.job ? `<i class="wip">${BUILDINGS[g.job.id].name} ${Math.ceil(g.job.left)}초</i>` : ''}${l.length || g.job ? '' : '아직 건물이 없어'}</span></button>${openCity === i ? `<div class="inner">${cityTab(i)}<div class="row"><button data-see="${i}">지도에서 보기</button></div></div>` : ''}</section>`; }).join('')}${own.length < cap ? `<p>도시를 ${cap - own.length}개 더 세울 수 있어. 다음 도시는 금 ${foundCost(S, ME)}. 지도에서 내 땅을 누르고 <b>도시로 키우기</b>를 눌러.</p>` : `<p>도시 한도가 찼어. 땅을 ${cityNext(S, ME)}곳 더 차지하면 하나 늘어나.</p>`}<p>일반 땅 ${t.regions - own.length}곳은 자원과 병력을 알아서 보태고 있어.</p>`;
     h += `<table><tr><th>자원</th><th>보유</th><th>생산</th><th>소비</th></tr>${Object.keys(RES).map(k => `<tr><td>${RES[k]}</td><td>${num(p.stock[k])}</td><td>+${Math.round(t.make[k])}</td><td>${use[k] ? '−' + Math.round(use[k]) : '0'}</td></tr>`).join('')}</table>`;
-    h += `<h3>${ERAS[p.era]} 시대</h3>${c === undefined ? '<p>지금 버전의 마지막 시대야.</p>' : `<p>${ERAS[p.era + 1]}까지 지식 ${num(Math.min(c, p.stock.sci))}/${c}. 발전하면 전투력 +10%, 건물 최고 레벨 +1, 도시 한도 ${RULES.cities[p.era + 1]}개.</p><div class="bar"><i style="width:${Math.min(100, p.stock.sci / c * 100)}%"></i></div>`}`;
+    h += `<h3>${ERAS[p.era]} 시대</h3>${c === undefined ? '<p>지금 버전의 마지막 시대야.</p>' : `<p>${ERAS[p.era + 1]}까지 지식 ${num(Math.min(c, p.stock.sci))}/${c}. 발전하면 전투력 +10%, 건물 최고 레벨 +1, 도시 한도 +${RULES.cities[p.era + 1] - RULES.cities[p.era]}개.</p><div class="bar"><i style="width:${Math.min(100, p.stock.sci / c * 100)}%"></i></div>`}`;
+    if (!S.duel)
+        h += `<h3>정책 ${p.policies?.length ?? 0}/${RULES.policy.max}</h3>${taken(ME)}${p.cards?.length ? `<p>다음 정책까지 지식 ${num(Math.min(policyCost(S, ME), p.stock.sci))}/${num(policyCost(S, ME))}</p><div class="bar"><i style="width:${Math.min(100, p.stock.sci / policyCost(S, ME) * 100)}%"></i></div><div class="row"><button id="rPol">카드 보기</button></div>` : p.era < 1 ? '<p>중세 시대가 되면 지식으로 정책을 고를 수 있어.</p>' : ''}`;
     const live = muster(w, S, ME, t), all = [...live.rate].sort((a, b) => b[1] - a[1]);
     h += `<h3>병력 생산</h3><p>${live.stop ? `<b class="warn">${live.stop}.</b> 인구를 늘리거나 땅을 넓히면 다시 나와.` : `분당 <b>${num(live.men)}명</b>: ${all.map(([i, n]) => `${R[i].name} ${Math.round(n)}`).join(', ')}`}</p><p>병력 ${num(t.troops)} / 한도 ${num(t.limit)}명. 한도는 기본 ${RULES.armyBase}명에 인구의 ${RULES.armyPerPop * 100}%, 관청마다 ${RULES.hallMen}명씩 더해져. 땅 하나마다 병영 생산이 ${RULES.landMen * 100}%씩 늘어.</p>
     <p>${p.rally >= 0 ? `새 병력이 <b>${R[p.rally].name}</b>에 모여.` : '집결지가 없어서 새 병력이 각 땅에 남아.'}</p><div class="row"><button id="rlP">집결지 고르기</button>${p.rally >= 0 ? '<button id="rlX">집결지 해제</button>' : ''}</div>`;
@@ -2169,6 +2207,8 @@ function realmAll() {
     h += `<h3>특산물</h3><p>${R.map((d, i) => ({ x: SPECIALS[d.id], d, mine: S.regions[i].owner === ME && S.regions[i].hold >= 1 })).filter(o => o.x).map(o => o.mine ? `<b>${o.x.name}(${o.d.name}) 보유</b>` : `${o.x.name}(${o.d.name})`).join(', ')}</p>`;
     $('realmBody').innerHTML = h;
     $('realmBody').querySelectorAll('[data-c]').forEach(b => b.onclick = () => { const i = +b.dataset.c, top = $('realm').scrollTop; openCity = openCity === i ? -1 : i; realm(); $('realm').scrollTop = top; });
+    if (document.getElementById('rPol'))
+        $('rPol').onclick = () => { $('realm').close(); policies(); };
     const inner = $('realmBody').querySelector('.inner');
     if (inner)
         wire(inner, openCity, () => { const top = $('realm').scrollTop; realm(); $('realm').scrollTop = top; });
@@ -2190,7 +2230,7 @@ function news(e) {
             say(`${jo(nm(e.by), '이', '가')} ${jo(a.name, '을', '를')} 통일했어`);
         return;
     }
-    if ((e.type === 'era' || e.type === 'pact') && !knows(e.by) && !(e.type === 'pact' && knows(e.vs)))
+    if ((e.type === 'era' || e.type === 'policy' || e.type === 'pact') && !knows(e.by) && !(e.type === 'pact' && knows(e.vs)))
         return;
     if ((e.type === 'win' || e.type === 'fail') && seen0)
         fx.push({ r: e.region, t: performance.now(), c: e.type === 'win' ? '#ffd23f' : '#fff' });
@@ -2278,6 +2318,13 @@ function news(e) {
         say(`${r} 공격 실패. 남은 방어 ${num(e.left)}`, 'b');
     else if (e.type === 'fail' && e.vs === ME)
         say(`${r} 방어 성공! ${nm(e.by)} 격퇴`, 'g');
+    else if (e.type === 'policy') {
+        const o = Object.values(POLICIES)[e.a];
+        if (e.by === ME)
+            say(`${o.name} 채택! ${o.good}`, 'g');
+        else if (S.players[e.by].kind === 'human')
+            say(`${nm(e.by)}, ${o.name} 정책 채택`);
+    }
     else if (e.type === 'era')
         say(e.by === ME ? `${ERAS[e.a]} 시대 개막! 전투력 +10%, 도시 한도 ${cityCap(S, ME)}개` : `${nm(e.by)}, ${ERAS[e.a]} 시대 진입`, e.by === ME ? 'g' : '');
     else if (e.type === 'built' && e.by === ME)
@@ -2410,7 +2457,7 @@ function setup() {
     document.body.classList.remove('open');
     $('title').hidden = false;
     $('start').hidden = true;
-    $('top').hidden = $('rank').hidden = $('mine').hidden = $('zHome').hidden = $('bEra').hidden = $('tip').hidden = $('offer').hidden = $('bHire').hidden = $('dock').hidden = true;
+    $('top').hidden = $('rank').hidden = $('mine').hidden = $('zHome').hidden = $('bEra').hidden = $('bPol').hidden = $('tip').hidden = $('offer').hidden = $('bHire').hidden = $('dock').hidden = true;
     $('bTut').classList.toggle('go', !learned() && !saved);
     $('bStart').classList.toggle('go', learned() || !!saved);
     $('bCont').hidden = !saved;
@@ -2867,6 +2914,8 @@ document.querySelectorAll('#ratio button').forEach(b => b.onclick = () => { rati
 $('nQuick').oninput = e => { fixed = Math.max(0, Math.floor(+e.target.value) || 0); reach = null; dirty = true; refresh(); };
 $('nQuick').onkeydown = e => { if (e.key === 'Enter')
     $('nQuick').blur(); };
+$('bPol').onclick = policies;
+$('poNo').onclick = () => modal('polBox').close();
 $('bEra').onclick = () => { if (S) {
     act('era');
     refresh();
@@ -2924,7 +2973,7 @@ const KEYS = {
             visit(sel);
         refresh();
     } },
-    KeyX: () => press('dBack'), KeyZ: () => airKey('missile'), KeyS: () => airKey('lift'), KeyN: nextArmy, KeyL: () => { const m = $('mine'); mineTab = m.open && mineTab === 'build' ? 'army' : 'build'; m.open = true; towns(); }, KeyJ: () => press('bHire'), Digit1: () => pickGen(1), KeyC: () => press('zHome'), KeyG: () => press('bEra'), KeyV: () => press('bRealm'), KeyM: () => press('bMenu'), KeyH: () => press('bHelp'),
+    KeyX: () => press('dBack'), KeyZ: () => airKey('missile'), KeyS: () => airKey('lift'), KeyN: nextArmy, KeyL: () => { const m = $('mine'); mineTab = m.open && mineTab === 'build' ? 'army' : 'build'; m.open = true; towns(); }, KeyJ: () => press('bHire'), Digit1: () => pickGen(1), KeyC: () => press('zHome'), KeyG: () => press('bEra'), KeyP: policies, KeyV: () => press('bRealm'), KeyM: () => press('bMenu'), KeyH: () => press('bHelp'),
     Enter: () => { press('pGo'); }, Escape: () => { if (lasso || joining >= 0 || airAim || sel >= 0 || to >= 0 || sending || pickRally || selMarch >= 0 || selBattle >= 0 || selGen >= 0) {
         close();
         refresh();
@@ -3004,6 +3053,8 @@ function loop(now) {
             netBar();
             if (S && !document.querySelector('dialog[open]'))
                 refresh();
+            else if (S && modal('polBox').open)
+                polView();
         }
     }
     else if (run) {

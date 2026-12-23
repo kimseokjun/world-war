@@ -1,5 +1,5 @@
 // AI(보통). 사람과 똑같은 명령만 쓰고, 자원 보너스도 없다.
-import { vision, friend, truce, allied, alliesOf, pactBlock, join, leave as breakPact, invite, decline, askWait, travelTime, posts, General, State, World, guards, forecastGroup, sendGroup, send, launch, airlift, airBlock, airRange, RULES, rand, advanceEra, setFocus, foundCity, foundBlock, foundCost, cityCap } from './engine.js';
+import { vision, friend, truce, allied, alliesOf, pactBlock, join, leave as breakPact, invite, decline, askWait, travelTime, posts, General, State, World, guards, forecastGroup, sendGroup, send, launch, airlift, airBlock, airRange, RULES, rand, advanceEra, setFocus, foundCity, foundBlock, foundCost, cityCap, adopt } from './engine.js';
 
 /** 난이도. every: 몇 초마다 생각하는지, hits·moves: 한 번에 내리는 공격·이동 명령 수, sure: 공격에 필요한 전력 여유 */
 export interface Level { name: string; text: string; every: number; hits: number; moves: number; sure: number }
@@ -106,6 +106,8 @@ export function think(w: World, s: State, me: number, lv: Level) {
   const front = own.filter(r => w.adj[r].some(e => other(e.to)));
   const busy = (r: number) => s.marches.some(m => m.owner === me && m.to === r) || s.battles.some(b => b.region === r);
   advanceEra(s, me);
+  // 산업 시대까지 간 뒤에 남는 지식으로 정책을 고른다
+  if (pl.era >= 2 && pl.cards?.length) adopt(s, me, pl.cards[Math.floor(rand(s) * pl.cards.length)]);
 
   // 1. 구역마다 건설 방침. 전선은 군사, 후방은 경제와 연구
   const towns = own.filter(r => s.regions[r].city);
