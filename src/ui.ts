@@ -577,7 +577,7 @@ function build(mode: string) {
   if (SPECIALS[d.id] && mode !== 'move') h += `<p class="gem">특산물 <b>${SPECIALS[d.id].name}</b>: 금 +3%, ${SPECIALS[d.id].text}</p>`;
   if (mode === 'own' || mode === 'info') h += '<div class="facts"><div><span>도시 방어</span><b id="fD"></b></div><div><span>여기 있는 병력</span><b id="fT"></b></div><div><span id="f3">인구</span><b id="fP"></b></div></div>';
   if (mode === 'info') h += '<p class="note" id="iN"></p>';
-  if ((mode === 'info' || mode === 'attack') && !hid(r) && S!.regions[r].owner > 0 && S!.players[S!.regions[r].owner].kind !== 'minor' && !S!.duel) h += pal(r) ? '<div class="row"><button id="pDip">동맹 메뉴</button></div>' : `<div class="row"><button id="pAsk">${esc(S!.players[S!.regions[r].owner].name)}에 동맹 신청</button></div><p class="note" id="asN"></p>`;
+  if ((mode === 'info' || mode === 'attack') && !hid(r) && S!.regions[r].owner > 0 && !S!.duel) h += pal(r) ? '<div class="row"><button id="pDip">동맹 메뉴</button></div>' : `<div class="row"><button id="pAsk">${esc(S!.players[S!.regions[r].owner].name)}에 동맹 신청</button></div><p class="note" id="asN"></p>`;
   if (w.areaOf[r] >= 0 && mode !== 'move') h += '<p class="area" id="arN"></p>';
   if (mode === 'own' && alliesOf(S!, 0).length && S!.battles.some(b => b.region === r)) h += '<div class="row"><button id="pAid">동맹에게 지원 요청</button></div>';
   if ((mode === 'info' || mode === 'attack') && !hid(r)) h += `<p class="note">${siteText(r)}</p>`;

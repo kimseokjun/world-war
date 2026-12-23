@@ -387,8 +387,6 @@ export function pactBlock(s, a, b) {
         return '지금은 외교를 할 수 없어';
     if (a === b || !s.players[a]?.alive || !s.players[b]?.alive)
         return '멸망한 나라야';
-    if (s.players[b].kind === 'minor' || s.players[a].kind === 'minor')
-        return '소국과는 동맹을 맺을 수 없어';
     if (allied(s, a, b))
         return '이미 동맹이야';
     if (alliesOf(s, a).length >= RULES.pact.max)

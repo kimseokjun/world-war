@@ -17,7 +17,7 @@ export function runAI(w: World, s: State, dt: number) {
     if (p.generals?.length && turn(s, dt, 5, 1)) lead(w, s, p.id);
     if (p.kind === 'human' || (p.wake ?? 0) > s.t) continue;
     if (turn(s, dt, lv.every, p.id)) think(w, s, p.id, lv);
-    if (!s.duel && p.kind === 'ai') { answer(w, s, p.id); if (turn(s, dt, 15, p.id)) parley(w, s, p.id); }
+    if (!s.duel) answer(w, s, p.id); if (!s.duel && p.kind === 'ai') { if (turn(s, dt, 15, p.id)) parley(w, s, p.id); }
   }
 }
 // ── 외교 ──
@@ -31,7 +31,7 @@ export function liking(w: World, s: State, me: number, you: number): number {
   let v = .35; if (mine.has(you)) v += .15; if ([...mine].some(q => q !== you && theirs.has(q))) v += .2;
   if ([...mine].some(q => q !== you && lands(s, q) > lands(s, me) * 1.4)) v += .2;   // 감당하기 힘든 이웃이 있으면 친구가 필요하다
   if (s.players[you].kind !== 'human' && !threatened(w, s, me)) v -= .3;   // AI끼리는 큰 위협이 있을 때만 뭉친다
-  if (big > .5) v -= (big - .5) * 1.6; if (top && lands(s, me) > need * .4) v -= .3; if (mine.size <= 1 && mine.has(you)) v -= .5;   // 칠 곳이 거기뿐이면 거절
+  if (big > .5) v -= (big - .5) * 1.6; if (top && lands(s, me) > need * .4) v -= .3; if (s.players[me].kind !== 'minor' && mine.size <= 1 && mine.has(you)) v -= .5;   // 칠 곳이 거기뿐이면 거절
   return Math.max(0, Math.min(.95, v));
 }
 /** 받은 제안에 2초쯤 생각하고 답한다 */
@@ -133,7 +133,7 @@ export function think(w: World, s: State, me: number, lv: Level) {
   const used = new Set<number>(); let want: { to: number; near: number[]; score: number } | null = null, sent = 0;
   const plans = [...targets].filter(to => !busy(to)).map(to => {
     const g = s.regions[to], near = [...new Set([...w.adj[to].map(e => e.to), ...ports.filter(r => sail.get(r)!.has(to)), ...(to === call ? far : [])])].filter(i => s.regions[i].owner === me);
-    if (minor && !(pl.lost > 0 && g.owner >= 0 && g.hold < 1)) return null;   // 소국은 빼앗긴 직후의 땅만 되찾는다
+    if (minor && to !== call && !(pl.lost > 0 && g.owner >= 0 && g.hold < 1)) return null;   // 소국은 빼앗긴 직후의 땅만 되찾는다
     let value = g.pop / 1000 + 4 + 1.5 * near.length + 3 * (g.b.barracks ?? 0) + (g.city ? 5 : 0) + Object.keys(g.b).length;
     if (g.owner >= 0) { if (g.hold < 1) value *= 1.4; if (share[g.owner] > w.size * .3) value *= 1.4; if (share[g.owner] < own.length * .5) value *= 1.3; }
     const area = w.areas[w.areaOf[to]]; if (area) { const got = area.list.filter(i => s.regions[i].owner === me).length; value += 10 * got / area.list.length; }   // 지역을 채울 땅을 더 탐낸다

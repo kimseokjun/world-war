@@ -1505,7 +1505,7 @@ function build(mode) {
         h += '<div class="facts"><div><span>도시 방어</span><b id="fD"></b></div><div><span>여기 있는 병력</span><b id="fT"></b></div><div><span id="f3">인구</span><b id="fP"></b></div></div>';
     if (mode === 'info')
         h += '<p class="note" id="iN"></p>';
-    if ((mode === 'info' || mode === 'attack') && !hid(r) && S.regions[r].owner > 0 && S.players[S.regions[r].owner].kind !== 'minor' && !S.duel)
+    if ((mode === 'info' || mode === 'attack') && !hid(r) && S.regions[r].owner > 0 && !S.duel)
         h += pal(r) ? '<div class="row"><button id="pDip">동맹 메뉴</button></div>' : `<div class="row"><button id="pAsk">${esc(S.players[S.regions[r].owner].name)}에 동맹 신청</button></div><p class="note" id="asN"></p>`;
     if (w.areaOf[r] >= 0 && mode !== 'move')
         h += '<p class="area" id="arN"></p>';

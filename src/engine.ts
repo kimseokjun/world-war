@@ -294,7 +294,7 @@ export const truce = (s: State, a: number, b: number) => Math.max(0, ...(s.truce
 export const friend = (s: State, a: number, b: number) => a >= 0 && b >= 0 && a !== b && (allied(s, a, b) || truce(s, a, b) > 0);
 export const alliesOf = (s: State, p: number) => (s.pacts ?? []).filter(q => q.includes(p)).map(q => q[0] === p ? q[1] : q[0]);
 export function pactBlock(s: State, a: number, b: number): string | null {
-  if (s.duel) return '지금은 외교를 할 수 없어'; if (a === b || !s.players[a]?.alive || !s.players[b]?.alive) return '멸망한 나라야'; if (s.players[b].kind === 'minor' || s.players[a].kind === 'minor') return '소국과는 동맹을 맺을 수 없어';
+  if (s.duel) return '지금은 외교를 할 수 없어'; if (a === b || !s.players[a]?.alive || !s.players[b]?.alive) return '멸망한 나라야';
   if (allied(s, a, b)) return '이미 동맹이야'; if (alliesOf(s, a).length >= RULES.pact.max) return `동맹은 ${RULES.pact.max}개 나라까지야`; if (alliesOf(s, b).length >= RULES.pact.max) return '그 나라는 동맹 자리가 꽉 찼어'; return null;
 }
 /** 다시 제안할 수 있을 때까지 남은 시간 */

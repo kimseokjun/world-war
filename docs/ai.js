@@ -20,8 +20,9 @@ export function runAI(w, s, dt) {
             continue;
         if (turn(s, dt, lv.every, p.id))
             think(w, s, p.id, lv);
-        if (!s.duel && p.kind === 'ai') {
+        if (!s.duel)
             answer(w, s, p.id);
+        if (!s.duel && p.kind === 'ai') {
             if (turn(s, dt, 15, p.id))
                 parley(w, s, p.id);
         }
@@ -53,7 +54,7 @@ export function liking(w, s, me, you) {
         v -= (big - .5) * 1.6;
     if (top && lands(s, me) > need * .4)
         v -= .3;
-    if (mine.size <= 1 && mine.has(you))
+    if (s.players[me].kind !== 'minor' && mine.size <= 1 && mine.has(you))
         v -= .5; // 칠 곳이 거기뿐이면 거절
     return Math.max(0, Math.min(.95, v));
 }
@@ -239,7 +240,7 @@ export function think(w, s, me, lv) {
     let want = null, sent = 0;
     const plans = [...targets].filter(to => !busy(to)).map(to => {
         const g = s.regions[to], near = [...new Set([...w.adj[to].map(e => e.to), ...ports.filter(r => sail.get(r).has(to)), ...(to === call ? far : [])])].filter(i => s.regions[i].owner === me);
-        if (minor && !(pl.lost > 0 && g.owner >= 0 && g.hold < 1))
+        if (minor && to !== call && !(pl.lost > 0 && g.owner >= 0 && g.hold < 1))
             return null; // 소국은 빼앗긴 직후의 땅만 되찾는다
         let value = g.pop / 1000 + 4 + 1.5 * near.length + 3 * (g.b.barracks ?? 0) + (g.city ? 5 : 0) + Object.keys(g.b).length;
         if (g.owner >= 0) {
