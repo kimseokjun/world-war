@@ -1,9 +1,8 @@
-// 사람 흉내: 플레이어는 10초에 한 번, 공격 1번·이동 1번. 도시·건설은 AI와 같은 방식
-import fs from 'fs';import*as E from'../docs/engine.js';import{runAI,think,parley,askHelp}from'../docs/ai.js';
-const w=new E.World(JSON.parse(fs.readFileSync(process.env.M||'docs/map.json')));const [lv,ally,N]=process.argv.slice(2).map(Number);if(process.env.R)Object.assign(E.RULES,JSON.parse(process.env.R));const HAND={every:10,hits:1,moves:1,sure:1.15};
-let win=0,dead=0,T=[],L=[],sh=0,cnt=0;for(let k=0;k<N;k++){const s=E.newGame(w,(k*11)%w.size,'P',k*77+5,true);s.level=lv;const p=s.players[0];
- while(s.winner<0&&p.alive&&s.t<(+process.env.T||5400)){E.step(w,s,.25);runAI(w,s,.25);if(s.t%10===0&&s.t>0)think(w,s,0,HAND);
-  if(ally&&s.t%15===0&&s.t>60){for(const o of [...(s.offers??[])])if(o.to===0)E.join(w,s,o.from,0);if(E.alliesOf(s,0).length<2){const c=s.players.filter(q=>!E.pactBlock(s,0,q.id)&&!E.askWait(s,0,q.id));if(c.length)E.invite(s,0,c[Math.floor(Math.random()*c.length)].id)}for(const q of E.alliesOf(s,0))askHelp(w,s,0,q);const me=s.regions.filter(g=>g.owner===0).length;if(me>w.goal*.65)for(const q of E.alliesOf(s,0))E.leave(s,0,q)}if(0){while(E.offer(s,0))E.hire(s,0,0);for(const g of p.generals)if(g.at<0){const own=s.regions.map((_,i)=>i).filter(i=>s.regions[i].owner===0);const post=E.posts(w,s,0);const f=own.filter(i=>!post.has(i)&&w.adj[i].some(e=>s.regions[e.to].owner!==0));E.assign(s,0,g.id,f[0]??p.capital)}}
-  if(0){const h=E.posts(w,s,0);cnt++;sh+=h.size/Math.max(1,s.regions.filter(g=>g.owner===0).length)}}
- if(s.winner===0)win++;if(!p.alive)dead++;T.push(s.t/60);L.push(s.regions.filter(g=>g.owner===0).length)}
-T.sort((a,b)=>a-b);console.log('난이도',lv,'동맹',ally,'승',win+'/'+N,'멸망',dead,'중간',T[N>>1].toFixed(1)+'분','평균땅',(L.reduce((a,b)=>a+b)/N).toFixed(1),0?'장군이 맡은 비율 '+(sh/cnt*100).toFixed(0)+'%':'');
+// 손이 느린 사람: 10초에 공격 1번. front=0은 후방 병력도 직접 10초에 하나씩 옮기고, 1은 자동 보급에 맡긴다. 2는 아무 이동도 없음
+import fs from 'fs';import*as E from'../docs/engine.js';import{runAI,think,askHelp}from'../docs/ai.js';
+const D=JSON.parse(fs.readFileSync(process.env.M||'docs/earth.json'));if(process.env.A)D.ai=JSON.parse(process.env.A);const w=new E.World(D);const [lv,mode,N]=process.argv.slice(2).map(Number);if(process.env.R)Object.assign(E.RULES,JSON.parse(process.env.R));
+let win=0,dead=0,T=[],rear=0,all=0,mv=0,ms=0,mt=0;for(let k=0;k<N;k++){let sd=k*31+7;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;const s=E.newGame(w,(k*11)%w.size,'P',k*77+5,true);s.level=lv;const p=s.players[0];p.front={on:mode===1,focus:-2};
+while(s.winner<0&&p.alive&&s.t<7200){E.step(w,s,.25);runAI(w,s,.25);if(s.t%10===0&&s.t>0)think(w,s,0,{every:10,hits:1,moves:mode?0:1,sure:1.15});
+ if(s.t%15===0&&s.t>60){for(const o of [...(s.offers??[])])if(o.to===0)E.join(w,s,o.from,0);if(E.alliesOf(s,0).length<2){const c=s.players.filter(q=>!E.pactBlock(s,0,q.id)&&!E.askWait(s,0,q.id));if(c.length)E.invite(s,0,c[Math.floor(rnd()*c.length)].id)}for(const q of E.alliesOf(s,0))askHelp(w,s,0,q);if(s.regions.filter(g=>g.owner===0).length>w.goal*.65)for(const q of E.alliesOf(s,0))E.leave(s,0,q)}
+ if(s.t%20===0){const F=E.fronts(w,s,0);s.regions.forEach((g,i)=>{if(g.owner===0){all+=g.troops;if(!F.of.has(i))rear+=g.troops}});const m=s.marches.filter(x=>x.owner===0);mv+=m.reduce((n,x)=>n+x.troops,0);ms+=m.length;mt++}}
+if(s.winner===0)win++;if(!p.alive)dead++;T.push(s.t/60)}T.sort((a,b)=>a-b);console.log('난이도',lv,['직접 옮김','자동 보급','안 옮김'][mode],'승',win+'/'+N,'멸망',dead,'중간',T[N>>1].toFixed(1)+'분','후방에 노는 병력',(rear/all*100).toFixed(0)+'%','내 행군',(ms/mt).toFixed(1));

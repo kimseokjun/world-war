@@ -33,5 +33,5 @@ A='''동북아시아: kr_c kr_s kp jp_n jp_c jp_w twn
 오세아니아: au_wa au_nt au_sa au_ql au_se nz'''
 m=json.load(open('web/earth.json')); a=[l.split(': ') for l in A.split('\n')]; ids=[r['id'] for r in m['regions']]; got=[x for _,l in a for x in l.split()]
 assert len(got)==len(set(got)); print('빠짐',set(ids)-set(got),'없는 이름',set(got)-set(ids),len(a),'지역')
-m=dict(id='earth',rad=m['rad'],nations=12,minors=8,win=.35,ai=[.24,.33,.8],areas=a,**{k:m[k] for k in('box','regions','edges','land','sea')})
+m=dict(id='earth',rad=m['rad'],nations=12,minors=8,win=.35,areas=a,**{k:m[k] for k in('box','regions','edges','land','sea')})
 json.dump(m,open('web/earth.json','w'),ensure_ascii=False,separators=(',',':'))

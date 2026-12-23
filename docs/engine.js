@@ -39,11 +39,13 @@ export const RULES = {
     cities: [2, 3, 5], cityGold: 150, citySlots: 6, cityGuard: 100,
     // 동맹: 최대 수, 깬 뒤 서로 못 치는 시간, 같은 나라에 다시 제안하기까지, 제안이 유효한 시간, 지원 요청 간격(초)
     pact: { max: 2, truce: 30, again: 30, wait: 40, help: 60 },
+    // 전선 보급: 옮길 최소 인원, 땅마다 바라는 기본 인원, 집중한 전선과 빈 땅 쪽의 비중
+    front: { min: 30, base: 200, focus: 4, empty: .35 },
     areaMen: 50, // 지역을 다 차지하면 땅 하나마다 분당 이만큼 수도에 병력이 더 나온다
     sight: { land: 2, ally: 1, port: [180, 280, 380], air: .6 }, // 시야: 내 땅과 동맹 땅에서 몇 칸, 항구 레벨별 바닷길, 공항 사거리의 몇 배
     buildQueue: 3, // 도시마다 예약할 수 있는 건물 수
     // 장군: 인원(0이면 기능을 닫는다. 1로 바꾸면 다시 열림), 맡는 범위(칸), 직접 움직인 땅을 비켜 주는 시간(초)
-    levelMen: [.4, .5, 1], // 난이도별 AI 병력 생산
+    levelMen: [.4, .7, 1], // 난이도별 AI 병력 생산
     generals: 0, genReach: 2, handSec: 45,
     winShare: 0.6,
 };
@@ -163,7 +165,7 @@ export class World {
             }
     }
     live(i) { return !this.zone || this.zone.includes(i); }
-    /** 난이도별 AI 병력 생산. 넓은 맵은 손이 바빠서 더 낮다 */
+    /** 난이도별 AI 병력 생산. */
     get aiMen() { return this.map.ai ?? RULES.levelMen; }
     /** 이기는 데 필요한 땅 수 */
     get goal() { return Math.ceil(this.size * (this.map.win ?? RULES.winShare)); }
@@ -265,7 +267,7 @@ export function newGame(w, start, name, seed, human = true) {
     }
     const add = (nm, kind, capital) => {
         const id = s.players.length;
-        s.players.push({ id, name: nm, kind, stock: { ...RULES.start }, era: 0, newFocus: 'none', alive: true, capital, rally: -1, taken: 0, lost: 0 });
+        s.players.push({ id, name: nm, kind, stock: { ...RULES.start }, era: 0, newFocus: 'none', alive: true, capital, rally: -1, taken: 0, lost: 0, front: kind === 'human' ? { on: true, focus: -2 } : undefined });
         return id;
     };
     caps.forEach((c, i) => {
@@ -957,7 +959,7 @@ function runMuster(w, s, p, t, sec) {
         g.fresh += n;
     }
     // 일정 인원이 모이면 집결지로 보낸다. 싸우는 땅의 병력은 그 자리를 지킨다
-    if (pl.rally >= 0) {
+    if (pl.rally >= 0 && !pl.front?.on) {
         const kept = posts(w, s, p);
         s.regions.forEach((g, i) => { if (g.owner === p && !kept.has(i) && i !== pl.rally && g.fresh >= RULES.gather && !battleAt(s, i)) {
             const n = Math.floor(Math.min(g.fresh, g.troops));
@@ -965,6 +967,86 @@ function runMuster(w, s, p, t, sec) {
                 g.fresh = 0;
         } });
     }
+}
+/** 내 땅마다 맞닿은 상대 중 가장 위협적인 쪽 하나에 넣는다. threat은 땅마다 바로 옆에 있는 적 병력 */
+export function fronts(w, s, p) {
+    const by = new Map(), of = new Map(), threat = new Map(), foes = new Map();
+    s.regions.forEach((g, i) => {
+        if (g.owner !== p)
+            return;
+        const sum = new Map();
+        for (const e of w.adj[i]) {
+            const o = s.regions[e.to].owner;
+            if (o === p || friend(s, p, o))
+                continue;
+            sum.set(o, (sum.get(o) ?? 0) + (o < 0 ? 0 : s.regions[e.to].troops));
+            if (!foes.has(o))
+                foes.set(o, new Set());
+            foes.get(o).add(e.to);
+        }
+        if (!sum.size)
+            return;
+        const who = [...sum].sort((a, b) => +(b[0] >= 0) - +(a[0] >= 0) || b[1] - a[1])[0][0];
+        let f = by.get(who);
+        if (!f)
+            by.set(who, f = { who, lands: [], mine: 0, coming: 0, foe: 0 });
+        f.lands.push(i);
+        f.mine += g.troops;
+        of.set(i, f);
+        threat.set(i, sum.get(who));
+    });
+    for (const m of s.marches)
+        if (m.owner === p && !m.give) {
+            const f = of.get(m.to);
+            if (f)
+                f.coming += m.troops;
+        }
+    for (const f of by.values())
+        if (f.who >= 0)
+            for (const i of foes.get(f.who))
+                f.foe += s.regions[i].troops;
+    return { list: [...by.values()].sort((a, b) => +(b.who >= 0) - +(a.who >= 0) || b.foe - a.foe), of, threat };
+}
+/** 땅을 지키는 땅으로 고정하거나 푼다. 고정한 땅의 병력은 자동 보급이 데려가지 않는다 */
+export function setPin(s, p, r, on) { const pl = s.players[p], l = (pl.pins ?? []).filter(i => i !== r); if (on && s.regions[r].owner === p)
+    l.push(r); pl.pins = l; }
+export function aimFront(s, p, who) { const f = s.players[p].front; if (f)
+    f.focus = f.focus === who ? -2 : who; }
+/** 국경에 닿지 않은 땅의 병력을 전선으로 보낸다. 공격은 하지 않는다 */
+function supply(w, s, p) {
+    const pl = s.players[p], fr = pl.front;
+    if (!fr?.on || !pl.alive)
+        return;
+    pl.pins = pl.pins?.filter(i => s.regions[i].owner === p);
+    if (fr.focus >= -1 && (fr.focus >= 0 && !s.players[fr.focus]?.alive || friend(s, p, fr.focus)))
+        fr.focus = -2;
+    const { of, threat, list } = fronts(w, s, p);
+    if (!of.size)
+        return;
+    const war = list.some(f => f.who >= 0), have = new Map();
+    for (const i of of.keys())
+        have.set(i, s.regions[i].troops);
+    for (const m of s.marches)
+        if (m.owner === p && have.has(m.to))
+            have.set(m.to, have.get(m.to) + m.troops);
+    const hot = list.some(f => f.who === fr.focus), need = (i) => { const f = of.get(i); return (RULES.front.base + threat.get(i) * 1.1) * (f.who < 0 && war ? RULES.front.empty : 1) * (hot && f.who === fr.focus ? RULES.front.focus : 1); };
+    s.regions.forEach((g, i) => {
+        if (g.owner !== p || g.hold < 1 || g.troops < 1 || pl.pins?.includes(i) || battleAt(s, i))
+            return;
+        const f = of.get(i);
+        // 국경 땅은 그대로 두되, 힘을 몰아주는 중이면 다른 전선의 새 병력만 보낸다
+        if (f && (!hot || f.who === fr.focus))
+            return;
+        const n = Math.floor(f ? Math.min(g.fresh, g.troops) : g.troops);
+        if (n < (f || (g.b.barracks ?? 0) || pl.capital === i ? RULES.gather : RULES.front.min))
+            return;
+        const d = w.hops(i), l = [...of.keys()].filter(j => j !== i && (!f || of.get(j).who === fr.focus)).map(j => ({ j, v: need(j) / (have.get(j) + n * .5 + 100) / (2 + d[j]) })).sort((a, b) => b.v - a.v);
+        for (const { j } of l.slice(0, 4))
+            if (send(w, s, p, i, j, n)) {
+                have.set(j, have.get(j) + n);
+                break;
+            }
+    });
 }
 /** 지금 상태 기준 예상. 도착 전에 상대 병력이 바뀌면 달라진다. */
 export function forecast(w, s, path, n) { return forecastGroup(w, s, [{ path, n }]); }
@@ -1197,8 +1279,10 @@ export function step(w, s, dt) {
             }
             if (t.net.food > 0)
                 grow[p.id] *= 1 + Math.min(RULES.foodGrowth, t.net.food / Math.max(1, t.foodUse) * 2);
-            if (tick)
+            if (tick) {
                 runMuster(w, s, p.id, t, 2);
+                supply(w, s, p.id);
+            }
         }
     if (tick)
         runAreas(w, s);

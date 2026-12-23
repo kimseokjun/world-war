@@ -1,5 +1,5 @@
 // 화면과 입력. 게임 상태는 engine의 명령으로만 바꾼다.
-import { RULES, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, GenKind, General, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, citiesOf, foundCost, foundBlock, foundCity, dropCity, Strike, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, Battle, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, State, Stock, Res, March, MapDef, BuildingId, GameEvent, newGame, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
+import { RULES, fronts, setPin, aimFront, Front, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, GenKind, General, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, citiesOf, foundCost, foundBlock, foundCity, dropCity, Strike, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, Battle, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, State, Stock, Res, March, MapDef, BuildingId, GameEvent, newGame, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
 import { LEVELS, askHelp, askJoin, runAI } from './ai.js';
 import { STEPS, newTutorial, tutorialWorld } from './tutorial.js';
 import { Globe, Mark, Mover, built, cityScale, plotSpots, samSpot, cloudSpots, hazeSprite, hazeAt, MAX_K, swell, around, project } from './globe.js';
@@ -70,6 +70,14 @@ function veil<T>(f: () => T): T {
 }
 const GCOL = ['#ffd23f', '#5fe3d0', '#ff9ad5'];
 document.querySelectorAll<HTMLElement>('.gen-only').forEach(e => e.hidden = !RULES.generals);
+/** 자동 보급이 켜져 있으면 군대 목록을 전선별로 묶는다. openFront는 펼친 전선의 상대(-3이면 없음) */
+const autoFront = () => !!S && S.tut === undefined && !!S.players[0].front?.on;
+let openFront = -3;
+/** 목록에서 합쳐진 줄을 골랐으면, 회군도 같은 곳으로 가던 부대 전부에 내린다 */
+let together = false;
+const pinned = (i: number) => autoFront() && !!S!.players[0].pins?.includes(i);
+/** 직접 후방으로 옮긴 병력을 보급이 도로 데려가지 않게 그 땅을 고정한다 */
+function hold0(b: number) { if (autoFront() && S!.regions[b].owner === 0 && !fronts(w, S!, 0).of.has(b) && !pinned(b)) { setPin(S!, 0, b, true); say(`${R[b].name}에 여기 지키기를 켰어. 병력이 그 자리에 남아`); } }
 const gens = () => S?.players[0].generals ?? [];
 const genBy = (id: number) => gens().find(g => g.id === id);
 let airAim: { from: number; kind: 'missile' | 'lift' } | null = null;
@@ -231,6 +239,7 @@ function drawAll() {
   if (placing && S) S.regions.forEach((g, i) => { if (g.owner === 0 && !marks.some(m => m.i === i)) marks.push({ i, color: '#7dffa8' }); });
   if (joining >= 0 && S) S.regions.forEach((g, i) => { if (g.owner !== 0 && g.owner !== joining && !friend(S!, joining, g.owner) && w.live(i) && !hid(i)) marks.push({ i, color: '#ff5a45' }); });
   if (S && dipOf >= 0) S.regions.forEach((g, i) => { if (g.owner === dipOf) marks.push({ i, color: '#ffffff' }); });
+  if (S && openFront > -3 && autoFront() && sel < 0 && !dragMode && !sending && !airAim) for (const i of fronts(w, S, 0).list.find(f => f.who === openFront)?.lands ?? []) marks.push({ i, color: '#ffd23f' });
   if (S && sel >= 0 && to < 0 && !dragMode && !sending && !airAim && w.areaOf[sel] >= 0) for (const i of w.areas[w.areaOf[sel]].list) if (i !== sel) marks.push({ i, color: S.regions[i].owner === 0 ? '#ffd23f' : '#ffe9a8' });
   for (const [i, c] of [[guide(), '#ffd23f'], ...(airAim ? R.map((_, i) => i).filter(airOk).map(i => [i, S!.regions[i].owner === 0 || pal(i) ? '#7dffa8' : '#ff5a45']) : []), ...picked.map(i => [i, '#ffffff']), [picked.length ? -1 : sel, '#ffffff'], [aim ? aim.b : -1, '#ffd23f'], [from, '#ffffff'], [to, '#ffd23f']] as [number, string][]) if (i >= 0) marks.push({ i, color: c });
   if (globe) {
@@ -356,7 +365,7 @@ function overlay(goals: ReturnType<typeof reachable> | null) {
     if (g.hold < 1) { cx.fillStyle = '#10262b'; cx.fillRect(x - 14, py + s * .75, 28, 5); cx.fillStyle = '#ffd23f'; cx.fillRect(x - 13, py + s * .75 + 1, 26 * g.hold, 3); }
     if (!globe && nameOk && room > 15) { const bs = Object.keys(g.b) as BuildingId[]; bs.forEach((id, j) => { cx.fillStyle = SITE[id]; const bx = x + (j - (bs.length - 1) / 2) * 11 - 4, by = py + s * .85 + (g.hold < 1 ? 7 : 0); cx.beginPath(); cx.moveTo(bx - 1, by + 4); cx.lineTo(bx + 4, by); cx.lineTo(bx + 9, by + 4); cx.lineTo(bx + 8, by + 4); cx.lineTo(bx + 8, by + 9); cx.lineTo(bx, by + 9); cx.lineTo(bx, by + 4); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = .8; cx.stroke(); }); }
     if (g.cut && g.owner === 0) pill(x, y - s * 2.3, '고립', 10, '#b3261e', '#fff');
-    if (g.owner === 0 && S!.players[0].rally === i) pill(x, y - s * (g.cut ? 3.8 : 2.4), '집결지', 11, '#ffd23f', '#10262b');
+    if (g.owner === 0 && (pinned(i) || !autoFront() && S!.players[0].rally === i)) pill(x, y - s * (g.cut ? 3.8 : 2.4), pinned(i) ? '지키기' : '집결지', 11, '#ffd23f', '#10262b');
   });
   const near2: [number, number][] = [];
   if (S) for (const m of [...S.marches].sort((a, b) => +(b.id === selMarch) - +(a.id === selMarch) || +(b.owner === 0) - +(a.owner === 0) || b.troops - a.troops)) { if (!showMarch(m)) continue; const [x, y, ok] = at(...marchPos(m), m.air ? liftH(m, marchT(m)) : 0); if (ok && near2.some(q => Math.abs(q[0] - x) < 42 && Math.abs(q[1] - y) < 18)) continue; near2.push([x, y]); if (ok) pill(x, y - (globe && k > .5 ? 26 : 0), m.owner === 0 ? men(m.troops) + '명' : short(m.troops), m.owner === 0 ? 13 : 11, mix(color(m.owner), '#10262b', .22), '#fff', m.owner === 0 ? (m.id === selMarch ? '#ffd23f' : '#fff') : undefined); }
@@ -501,7 +510,7 @@ function quickSend(a: number, b: number) {
   const p = striking(a, b), n = quick(a); if (!p) { say('그곳까지 이어진 길이 없어', 'b'); return; }
   if (!pal(b) && friend(S, 0, S.regions[b].owner)) { say(`동맹을 깬 지 얼마 안 돼서 ${Math.ceil(truce(S, 0, S.regions[b].owner))}초 뒤에 칠 수 있어`, 'b'); return; }
   if (S.regions[b].owner !== 0 && !pal(b) && forecast(w, S, p, n).chance < .7) { order(a, b); amount = n; panel(); say('승률이 낮아. 확인하고 보내줘', 'b'); return; }
-  const mine = S.regions[b].owner === 0 || pal(b), helpTo = pal(b); if (send(w, S, 0, a, b, n)) { handOver(a, b, p); say(`${R[a].name} ${num(n)}명, ${R[b].name} ${helpTo ? '지원' : mine ? '이동' : '공격'} 출발`); close(); refresh(); }
+  const mine = S.regions[b].owner === 0 || pal(b), helpTo = pal(b); if (send(w, S, 0, a, b, n)) { handOver(a, b, p); hold0(b); say(`${R[a].name} ${num(n)}명, ${R[b].name} ${helpTo ? '지원' : mine ? '이동' : '공격'} 출발`); close(); refresh(); }
 }
 /** 내가 직접 움직인 땅은 장군이 한동안 건드리지 않는다 */
 function handOver(a: number, b: number, p: number[] | null) { touch(S!, a); touch(S!, b, p ? travelTime(w, S!, 0, p) + 20 : 0); }
@@ -511,7 +520,7 @@ function order(a: number, b: number) {
   sel = a; from = a; to = b; sending = false; const t = Math.floor(S.regions[a].troops);
   amount = t; panel();
 }
-function close() { pickRally = false; airAim = null; sel = from = to = selMarch = selBattle = selGen = joining = -1; placing = false; sending = false; panel(); }
+function close() { pickRally = together = false; airAim = null; sel = from = to = selMarch = selBattle = selGen = joining = -1; placing = false; sending = false; panel(); }
 
 // ── 명령 패널. 구조는 대상이 바뀔 때만 다시 만들고, 숫자는 계속 갱신한다. ──
 let key = '';
@@ -528,7 +537,7 @@ function panelAll() {
   el.hidden = !S || sel < 0 || sending || !!airAim; document.body.classList.toggle('city', !el.hidden && to < 0 && tab === 'city' && S?.regions[sel].owner === 0 && S.regions[sel].city); document.body.classList.toggle('open', !el.hidden); if (!S || sel < 0 || sending || airAim) { key = ''; return; }
   const mode = to >= 0 ? (S.regions[to].owner === 0 || pal(to) ? 'move' : 'attack') : S.regions[sel].owner === 0 ? 'own' : 'info', g = S.regions[sel];
   const hostile = S.regions[sel].owner > 0 ? relation(S.regions[sel].owner) : '', hot = mode === 'own' && alliesOf(S, 0).length > 0 && S.battles.some(b => b.region === sel);
-  const k = [mode, hid(sel), hostile, hot, sel, from, to, sending, mode === 'own' ? [tab, S.players[0].rally === sel, JSON.stringify([g.b, g.queue]), g.job?.id, g.city, !!foundBlock(S, 0, sel), citiesOf(S, 0).length, g.hold >= 1, !!g.b.airport, S.players[0].era, gens().map(q => q.id + ':' + q.at).join('|'), slots(S, sel), g.troops >= 1] : ''].join();
+  const k = [mode, hid(sel), hostile, hot, sel, from, to, sending, mode === 'own' ? [tab, S.players[0].rally === sel, autoFront(), pinned(sel), JSON.stringify([g.b, g.queue]), g.job?.id, g.city, !!foundBlock(S, 0, sel), citiesOf(S, 0).length, g.hold >= 1, !!g.b.airport, S.players[0].era, gens().map(q => q.id + ':' + q.at).join('|'), slots(S, sel), g.troops >= 1] : ''].join();
   if (k !== key) { key = k; build(mode); }
   live(mode);
 }
@@ -596,7 +605,7 @@ function build(mode: string) {
     if (g.city) h += `<div class="row seg"><button data-t="army" aria-pressed="${tab === 'army'}">군단</button><button data-t="city" data-k="B" aria-pressed="${tab === 'city'}">건물 ${filled(g)}/${slots(S!, sel)}</button></div>`;
     else if (g.hold >= 1) h += `<div class="found"><p>일반 땅이라 관리할 게 없어. 자원과 병력 한도만 보태 줘.</p><button id="pCity"${why ? ' disabled' : ''}>도시로 키우기 <small>금 ${foundCost(S!, 0)}</small></button><small>${why && n >= cap ? why : `내 도시 ${n}/${cap}`}</small></div>`;
     h += tab === 'city' && g.city ? cityTab(sel) + (S!.players[0].capital === sel || g.hold < 1 ? '' : '<div class="row"><button id="pDrop" class="warn">일반 땅으로 되돌리기</button></div>') : S!.regions[sel].hold < 1 ? `<p class="note" id="hN"></p>${S!.regions[sel].troops >= 1 ? '<div class="row"><button id="pSend" data-k="F">이동·공격</button></div>' : ''}` : `<p class="make" id="lN"></p>${S!.regions[sel].b.airport ? '<div class="row"><button id="pMis" data-k="Z">미사일 폭격</button><button id="pLift" data-k="S">공수</button></div><p class="note" id="aN2"></p>' : ''}
-      <div class="row"><button id="pRally" aria-pressed="${S!.players[0].rally === sel}">집결지${S!.players[0].rally === sel ? ' 해제' : '로 지정'}</button>${S!.regions[sel].troops >= 1 ? `<button id="pSend" data-k="F">이동·공격</button>` : ''}</div>
+      <div class="row">${autoFront() ? `<button id="pPin" aria-pressed="${pinned(sel)}">여기 지키기</button>` : `<button id="pRally" aria-pressed="${S!.players[0].rally === sel}">집결지${S!.players[0].rally === sel ? ' 해제' : '로 지정'}</button>`}${S!.regions[sel].troops >= 1 ? `<button id="pSend" data-k="F">이동·공격</button>` : ''}</div>
       ${gens().length ? `<div class="row gens" role="group" aria-label="장군 보내기"><span>장군 보내기</span>${gens().map(q => `<button data-g="${q.id}" aria-pressed="${q.at === sel}">${q.name}</button>`).join('')}</div><p class="note" id="gN"></p>` : ''}
       <p class="note" id="yN"></p>`;
   }
@@ -619,6 +628,7 @@ function build(mode: string) {
   if (troopy && S!.regions[sel].hold < 1) on('#pSend', () => pickArmy(sel));
   else if (troopy) {
     on('#pMis', () => aimAir('missile')); on('#pLift', () => aimAir('lift'));
+    on('#pPin', () => { const o = !pinned(sel); setPin(S!, 0, sel, o); say(o ? `${R[sel].name} 병력은 여기 남아` : `${R[sel].name} 병력을 전선으로 보낼게`); });
     on('#pRally', () => { S!.players[0].rally = S!.players[0].rally === sel ? -1 : sel; });
     on('#pSend', () => pickArmy(sel));
     on('[data-g]', b => { const g = genBy(+b.dataset.g!)!; assign(S!, 0, g.id, sel); say(`${g.name} 장군이 ${R[sel].name} 일대를 맡았어`, 'g'); });
@@ -628,7 +638,7 @@ function build(mode: string) {
     $('aR').oninput = e => set(+(e.target as HTMLInputElement).value); $('aN').oninput = e => { const v = +(e.target as HTMLInputElement).value; if (v >= 1) set(v); }; $('aN').onblur = () => live(mode);
     on('[data-p]', b => set(b.dataset.p === 'win' ? enough() : S!.regions[from].troops * +b.dataset.p!));
     on('[data-f]', b => order(+b.dataset.f!, to));
-    on('#pGo', () => { const p = striking(from, to); if (send(w, S!, 0, from, to, amount)) { handOver(from, to, p); if (small() || dragMode) close(); else select(from); } });
+    on('#pGo', () => { const p = striking(from, to); if (send(w, S!, 0, from, to, amount)) { handOver(from, to, p); hold0(to); if (small() || dragMode) close(); else select(from); } });
   }
 }
 function warText(r: number): string { const b = battleAt(S!, r); return b ? ` · <b class="warn">전투 중: ${esc(S!.players[b.by].name)} ${num(b.n)}명이 공격, 약 ${Math.ceil(battleLeft(w, S!, b))}초, ${S!.regions[r].owner === 0 ? `지킬 확률 ${100 - Math.round(battleOdds(w, S!, b) * 100)}%` : `공격 측 승률 ${Math.round(battleOdds(w, S!, b) * 100)}%`}</b>` : ''; }
@@ -699,7 +709,7 @@ const spare = (i: number) => { const g = S!.regions[i]; return Math.max(0, slots
 const towns = () => veil(townsAll);
 function townsAll() {
   const own = citiesOf(S!, 0).sort((a, b) => +(S!.players[0].capital === b) - +(S!.players[0].capital === a) || S!.regions[b].pop - S!.regions[a].pop), cap = cityCap(S!, 0), on = mineTab === 'build';
-  $('mine').classList.toggle('wide-list', on); $('armies').hidden = $('gens').hidden = on; $('towns').hidden = !on; put('mTabs', `<button data-mt="army" aria-pressed="${!on}">군대</button><button data-mt="build" data-k="L" aria-pressed="${on}">건물</button>`);
+  $('mine').classList.toggle('wide-list', on); $('armies').hidden = $('gens').hidden = on; $('towns').hidden = !on; $('supply').hidden = on || S!.tut !== undefined; put('mTabs', `<button data-mt="army" aria-pressed="${!on}">군대</button><button data-mt="build" data-k="L" aria-pressed="${on}">건물</button>`);
   if (!on) { townKey = ''; return; } if (!own.includes(openTown)) openTown = -1;
   const k = JSON.stringify([w.areas.map(a => a.list.filter(i => S!.regions[i].owner === 0).length), openTown, cap, S!.players[0].era, own.map(i => [i, S!.regions[i].b, S!.regions[i].queue, S!.regions[i].job?.id, S!.regions[i].hold >= 1])]), el = $('towns');
   if (k !== townKey) {
@@ -723,8 +733,28 @@ function dockAll() {
   put('mSum', `${men(all.reduce((n, q) => n + q.x.troops, 0) + goAll.reduce((n, q) => n + q.troops, 0) + warAll.reduce((n, q) => n + q.n, 0))}명`);
   put('gens', gens().map(q => { const land = [...post].filter(([, p]) => p === q).map(([i]) => i), n = land.filter(care).reduce((a, i) => a + S!.regions[i].troops, 0) + goAll.filter(x => x.gen === q.id).reduce((a, x) => a + x.troops, 0) + warAll.filter(x => x.gen === q.id).reduce((a, x) => a + x.n, 0), f = S!.battles.filter(x => x.gen === q.id && x.by === 0 || post.get(x.region) === q).length;
     return `<button data-gen="${q.id}" style="--c:${GCOL[(q.id - 1) % 3]}" aria-pressed="${q.id === selGen}"><b>${q.name}</b><b>${men(n)}명</b><small>${q.at < 0 ? '보낼 땅을 정해 줘' : `${R[q.at].name} 일대 · ${q.order === 'push' ? '공격' : '수비'}${f ? ` · 전투 ${f}` : ''}`}</small></button>`; }).join(''));
-  put('armies', wars.map(q => `<button data-w="${q.id}" class="wr" aria-pressed="${q.id === selBattle}"><b>${R[q.region].name}</b><b>${men(q.n)}명</b><small>공격 전투 중 ${Math.ceil(battleLeft(w, S!, q))}초</small></button>`).join('') + mine.map(q => `<button data-a="${q.i}" aria-pressed="${sending && chosen().includes(q.i)}"><b>${R[q.i].name}</b><b>${men(q.x.troops)}명</b>${hitBy(q.i) ? '<small class="warn">공격받는 중</small>' : q.x.cut ? '<small>고립됨</small>' : ''}</button>`).join('') + go.map(q => `<button data-m="${q.id}" class="mv" aria-pressed="${q.id === selMarch}"><b>${R[q.to].name}</b><b>${men(q.troops)}명</b><small>${q.back ? '돌아가는 중' : S!.regions[q.to].owner === 0 ? '이동 중' : '공격하러 가는 중'}</small></button>`).join('') || (all.length ? '<p>직접 지휘하는 군단은 없어.</p>' : '<p>군단이 없어. 병영에서 나오는 중이야.</p>'));
-  put('dHint', aim && moved > 6 ? `<b>${aimText}</b>` : bt ? `<b>${R[bt.region].name} 전투 중</b> ${num(bt.n)}명 대 ${num(guards(S, bt.region))} · 약 ${Math.ceil(battleLeft(w, S, bt))}초<br>${bt.by === 0 ? '내' : esc(S.players[bt.by].name) + ' 공격'} 승률 ${Math.round(battleOdds(w, S, bt) * 100)}%` : m ? (m.back ? `${ro(R[m.to].name)} 돌아가는 중` : `${ro(R[m.to].name)} 가는 중인 ${num(m.troops)}명`) : gn ? placing ? `<b>${gn.name} 장군</b> 맡길 <b>내 땅</b>을 눌러줘. 거기서 ${RULES.genReach}칸 안을 맡아` : `<b>${gn.name}</b> ${GENERALS[gn.kind].name} · ${R[gn.at].name} 일대 ${[...post.values()].filter(q => q === gn).length}곳<br>${GENERALS[gn.kind].text}` : sending ? `<b>${R[sel].name} ${num(quick(sel))}명</b> 목적지를 눌러줘. 초록은 이동, 빨강은 공격` : airAim ? `<b>${R[airAim.from].name} 공항</b> ${airAim.kind === 'missile' ? `미사일을 쏠 땅을 눌러줘. ${costText(RULES.air.cost)}` : `${num(liftN())}명을 내릴 땅을 눌러줘. 한 번에 ${RULES.air.lift}명까지`}` : pickRally ? '집결지로 쓸 <b>내 땅</b>을 지도에서 눌러줘'  : dragMode && !dragged ? '군단을 끌어서 목적지에 놓거나, 군단을 누르고 목적지를 눌러줘' : '');
+  const warRow = (q: Battle) => `<button data-w="${q.id}" class="wr" aria-pressed="${q.id === selBattle}"><b>${R[q.region].name}</b><b>${men(q.n)}명</b><small>공격 전투 중 ${Math.ceil(battleLeft(w, S!, q))}초</small></button>`;
+  const armyRow = (q: { x: State['regions'][number]; i: number }) => `<button data-a="${q.i}" aria-pressed="${sending && chosen().includes(q.i)}"><b>${R[q.i].name}</b><b>${men(q.x.troops)}명</b>${hitBy(q.i) ? '<small class="warn">공격받는 중</small>' : q.x.cut ? '<small>고립됨</small>' : ''}</button>`;
+  const goRow = (q: March) => `<button data-m="${q.id}" class="mv" aria-pressed="${q.id === selMarch}"><b>${R[q.to].name}</b><b>${men(q.troops)}명</b><small>${q.back ? '돌아가는 중' : S!.regions[q.to].owner === 0 ? '이동 중' : '공격하러 가는 중'}</small></button>`;
+  const none = all.length ? '<p>직접 지휘하는 군단은 없어.</p>' : '<p>군단이 없어. 병영에서 나오는 중이야.</p>', auto = autoFront();
+  put('supply', `<button id="bFront" data-k="P" aria-pressed="${auto}">자동 보급 ${auto ? '켜짐' : '꺼짐'}</button>`);
+  if (!auto) put('armies', wars.map(warRow).join('') + mine.map(armyRow).join('') + go.map(goRow).join('') || none);
+  else {
+    const F = fronts(w, S, 0), at0 = S.players[0].front!, move = go.filter(q => !q.back && S!.regions[q.to].owner === 0), hit = go.filter(q => !move.includes(q)), kept = mine.filter(q => pinned(q.i)), rest = mine.filter(q => !pinned(q.i) && !F.of.has(q.i)), sum = (l: { x: { troops: number } }[]) => l.reduce((n, q) => n + q.x.troops, 0);
+    if (openFront > -3 && !F.list.some(f => f.who === openFront)) openFront = -3;
+    const row = (f: Front) => {
+      const me = f.mine + f.coming, st = f.who < 0 ? '' : f.lands.some(hitBy) ? ['warn', '교전 중'] : me < f.foe * .8 ? ['warn', '위험'] : me > f.foe * 1.3 ? ['good', '우세'] : ['', '비등'], open = f.who === openFront;
+      return `<button data-fr="${f.who}" class="fr" aria-expanded="${open}"><b><i style="background:${color(f.who)}"></i>${f.who < 0 ? '빈 땅 쪽' : `${esc(S!.players[f.who].name)} 전선`}</b><b>${f.lands.length}곳</b><small>나 ${short(me)}${f.who < 0 ? '명' : ` : 적 ${short(f.foe)}`}${st ? ` <em class="${st[0]}">${st[1]}</em>` : ''}${at0.focus === f.who ? ' <em class="on">집중</em>' : ''}</small></button>`
+        + (open ? `<div class="in"><button data-fo="${f.who}" aria-pressed="${at0.focus === f.who}">${at0.focus === f.who ? '집중 풀기' : '이 전선에 집중'}</button>${mine.filter(q => F.of.get(q.i) === f).map(armyRow).join('')}</div>` : '');
+    };
+    // 같은 곳을 치는 전투와 부대는 한 줄로 합친다
+    const goal = new Map<number, { war?: Battle; go: March[] }>(); for (const q of wars) goal.set(q.region, { war: q, go: [] }); for (const q of hit) { const k = q.back ? -q.id : q.to; if (!goal.has(k)) goal.set(k, { go: [] }); goal.get(k)!.go.push(q); }
+    const hitRow = (q: { war?: Battle; go: March[] }) => { if (q.war && !q.go.length) return warRow(q.war); if (!q.war && q.go.length === 1) return goRow(q.go[0]); const l = q.go.sort((a, b) => b.troops - a.troops), n = l.reduce((a, x) => a + x.troops, 0) + (q.war?.n ?? 0);
+      return q.war ? `<button data-w="${q.war.id}" class="wr" aria-pressed="${q.war.id === selBattle}"><b>${R[q.war.region].name}</b><b>${men(n)}명</b><small>공격 전투 중 ${Math.ceil(battleLeft(w, S!, q.war))}초 · 지원 ${short(n - q.war.n)}</small></button>` : `<button data-m="${l[0].id}" data-all="1" class="mv" aria-pressed="${l.some(x => x.id === selMarch)}"><b>${R[l[0].to].name}</b><b>${men(n)}명</b><small>공격하러 가는 중 · ${l.length}부대</small></button>`; };
+    const rearN = sum(rest) + move.reduce((n, q) => n + q.troops, 0);
+    put('armies', F.list.map(row).join('') + [...goal.values()].map(hitRow).join('') + (rearN >= 1 ? `<p>전선으로 가는 병력 ${short(rearN)}명</p>` : '') + (kept.length ? `<p>여기 지키기</p>${kept.map(armyRow).join('')}` : '') || none);
+  }
+  put('dHint', aim && moved > 6 ? `<b>${aimText}</b>` : bt ? `<b>${R[bt.region].name} 전투 중</b> ${num(bt.n)}명 대 ${num(guards(S, bt.region))} · 약 ${Math.ceil(battleLeft(w, S, bt))}초<br>${bt.by === 0 ? '내' : esc(S.players[bt.by].name) + ' 공격'} 승률 ${Math.round(battleOdds(w, S, bt) * 100)}%` : m ? (m.back ? `${ro(R[m.to].name)} 돌아가는 중` : `${ro(R[m.to].name)} 가는 중인 ${num(together ? S.marches.filter(q => q.owner === 0 && q.to === m.to && !q.back && !q.air).reduce((n, q) => n + q.troops, 0) : m.troops)}명`) : gn ? placing ? `<b>${gn.name} 장군</b> 맡길 <b>내 땅</b>을 눌러줘. 거기서 ${RULES.genReach}칸 안을 맡아` : `<b>${gn.name}</b> ${GENERALS[gn.kind].name} · ${R[gn.at].name} 일대 ${[...post.values()].filter(q => q === gn).length}곳<br>${GENERALS[gn.kind].text}` : sending ? `<b>${R[sel].name} ${num(quick(sel))}명</b> 목적지를 눌러줘. 초록은 이동, 빨강은 공격` : airAim ? `<b>${R[airAim.from].name} 공항</b> ${airAim.kind === 'missile' ? `미사일을 쏠 땅을 눌러줘. ${costText(RULES.air.cost)}` : `${num(liftN())}명을 내릴 땅을 눌러줘. 한 번에 ${RULES.air.lift}명까지`}` : pickRally ? '집결지로 쓸 <b>내 땅</b>을 지도에서 눌러줘'  : dragMode && !dragged ? '군단을 끌어서 목적지에 놓거나, 군단을 누르고 목적지를 눌러줘' : '');
   if (joining >= 0) put('dHint', `<b>${jo(esc(S.players[joining].name), '과', '와')}</b> 같이 칠 땅을 눌러줘`);
   $('dHint').hidden = !$('dHint').innerHTML; $('dBack').hidden = bt ? bt.by !== 0 : !m || !!m.back; put('dBack', bt ? '후퇴' : '회군'); $('gBar').hidden = !gn || placing; if (gn) { $('gHold').setAttribute('aria-pressed', String(gn.order === 'hold')); $('gPush').setAttribute('aria-pressed', String(gn.order === 'push')); } $('dStop').hidden = joining < 0 && !gn && !bt && !m && !sending && !pickRally && !airAim; $('ratio').hidden = !!gn || !!bt || !!m || pickRally || !(dragMode || sending || airAim?.kind === 'lift'); $('bDrag').hidden = joining >= 0 || !!gn || !!bt || !!m || pickRally || !!airAim || (sending && !dragMode);
   $('dock').classList.toggle('bare', !(joining >= 0 || gn || bt || m || airAim || pickRally || dragMode || sending)); put('bDrag', dragMode ? '공격모드 끄기' : '공격모드');
@@ -750,7 +780,7 @@ function realmAll() {
   h += `<h3>${ERAS[p.era]} 시대</h3>${c === undefined ? '<p>지금 버전의 마지막 시대야.</p>' : `<p>${ERAS[p.era + 1]}까지 지식 ${num(Math.min(c, p.stock.sci))}/${c}. 발전하면 전투력 +10%, 건물 최고 레벨 +1, 도시 한도 ${RULES.cities[p.era + 1]}개.</p><div class="bar"><i style="width:${Math.min(100, p.stock.sci / c * 100)}%"></i></div>`}`;
   const live = muster(w, S, 0, t), all = [...live.rate].sort((a, b) => b[1] - a[1]);
   h += `<h3>병력 생산</h3><p>${live.stop ? `<b class="warn">${live.stop}.</b> 인구를 늘리거나 땅을 넓히면 다시 나와.` : `분당 <b>${num(live.men)}명</b>: ${all.map(([i, n]) => `${R[i].name} ${Math.round(n)}`).join(', ')}`}</p><p>병력 ${num(t.troops)} / 한도 ${num(t.limit)}명. 한도는 기본 ${RULES.armyBase}명에 인구의 ${RULES.armyPerPop * 100}%, 관청마다 ${RULES.hallMen}명씩 더해져. 땅 하나마다 병영 생산이 ${RULES.landMen * 100}%씩 늘어.</p>
-    <p>${p.rally >= 0 ? `새 병력이 <b>${R[p.rally].name}</b>에 모여.` : '집결지가 없어서 새 병력이 각 땅에 남아.'}</p><div class="row"><button id="rlP">집결지 고르기</button>${p.rally >= 0 ? '<button id="rlX">집결지 해제</button>' : ''}</div>`;
+    ${autoFront() ? '<p>자동 보급이 켜져 있어서 새 병력은 전선으로 가.</p>' : `<p>${p.rally >= 0 ? `새 병력이 <b>${R[p.rally].name}</b>에 모여.` : '집결지가 없어서 새 병력이 각 땅에 남아.'}</p><div class="row"><button id="rlP">집결지 고르기</button>${p.rally >= 0 ? '<button id="rlX">집결지 해제</button>' : ''}</div>`}`;
   const ar = S.regions.map((g, i) => ({ g, i })).filter(x => x.g.owner === 0 && x.g.troops >= 1).sort((a, b) => b.g.troops - a.g.troops);
   h += `<h3>군단 ${ar.length}개</h3><div class="row list">${ar.map(x => `<button data-go="${x.i}">${R[x.i].name} ${short(x.g.troops)}${x.g.cut ? ' (고립)' : ''}</button>`).join('') || '<p>서 있는 군단이 없어.</p>'}</div>`;
   h += areaList(true);
@@ -759,8 +789,8 @@ function realmAll() {
   $('realmBody').querySelectorAll<HTMLElement>('[data-c]').forEach(b => b.onclick = () => { const i = +b.dataset.c!, top = $('realm').scrollTop; openCity = openCity === i ? -1 : i; realm(); $('realm').scrollTop = top; });
   const inner = $('realmBody').querySelector<HTMLElement>('.inner'); if (inner) wire(inner, openCity, () => { const top = $('realm').scrollTop; realm(); $('realm').scrollTop = top; });
   $('realmBody').querySelectorAll<HTMLElement>('[data-see]').forEach(b => b.onclick = () => { $<HTMLDialogElement>('realm').close(); go2(+b.dataset.see!); refresh(); });
-  $('rlP').onclick = () => { $<HTMLDialogElement>('realm').close(); close(); dragMode = false; pickRally = true; refresh(); };
-  if (p.rally >= 0) $('rlX').onclick = () => { p.rally = -1; realm(); };
+  if (!autoFront()) $('rlP').onclick = () => { $<HTMLDialogElement>('realm').close(); close(); dragMode = false; pickRally = true; refresh(); };
+  if (!autoFront() && p.rally >= 0) $('rlX').onclick = () => { p.rally = -1; realm(); };
   $('realmBody').querySelectorAll<HTMLElement>('[data-go]').forEach(b => b.onclick = () => { $<HTMLDialogElement>('realm').close(); tab = 'army'; select(+b.dataset.go!); centre(sel); });
 }
 function say(txt: string, cls = '') { const p = document.createElement('p'); p.textContent = txt; p.className = cls; $('log').append(p); while ($('log').children.length > 5) $('log').firstChild!.remove(); setTimeout(() => p.remove(), 6500); }
@@ -802,7 +832,7 @@ const mapOf = (d: Saved): MapId => d.s.map === 'earth' ? 'earth' : 'east';
 const valid = (d: any): d is Saved => d?.s?.v === 3 && d.s.regions?.length === (d.s.map === 'earth' ? 176 : 65);
 let saved: Saved | null = null; try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); if (valid(d)) saved = d; } catch { /* 없음 */ }
 function begin(d: Saved, home = true) {
-  tidy(d.s); d.s.battles ??= []; d.s.strikes ??= []; d.s.level ??= 1; d.s.pacts ??= []; d.s.truces ??= []; d.s.offers ??= []; joining = dipOf = openTown = -1; seeKey = ''; mineTab = 'army'; townKey = ''; d.s.players[0].generals = (d.s.players[0].generals ?? []).slice(0, RULES.generals);   // 장군이 셋이던 저장 파일은 첫 장군만 남긴다
+  tidy(d.s); d.s.battles ??= []; d.s.strikes ??= []; d.s.level ??= 1; d.s.pacts ??= []; d.s.truces ??= []; d.s.offers ??= []; joining = dipOf = openTown = -1; openFront = -3; if (d.s.tut === undefined) d.s.players[0].front ??= { on: true, focus: -2 }; seeKey = ''; mineTab = 'army'; townKey = ''; d.s.players[0].generals = (d.s.players[0].generals ?? []).slice(0, RULES.generals);   // 장군이 셋이던 저장 파일은 첫 장군만 남긴다
   if (d.s.players[0].generals.length) d.s.players[0].offer = undefined;
   for (const m of [...d.s.marches, ...d.s.battles]) if (m.gen !== undefined && m.gen > RULES.generals) m.gen = undefined;
   for (const g of d.s.regions) { g.fresh ??= 0; if (g.owner === 0) g.focus = 'none'; }
@@ -876,9 +906,15 @@ $('eHome').onclick = () => leave(false);
 // 목록은 계속 새로 그려지므로, 누르기 시작한 줄을 기억해 두고 처리한다
 let pressed: DOMStringMap | null = null;
 $('armies').onpointerdown = e => { const b = (e.target as HTMLElement).closest('button'); pressed = b ? { ...b.dataset } : null; };
-$('armies').onclick = e => { const d = (e.target as HTMLElement).closest('button')?.dataset ?? pressed; pressed = null; if (!d || !S) return; if (d.w) pickBattle(+d.w); else if (d.m) pickMarch(+d.m); else if (d.a) { if (sending && sel === +d.a) { close(); refresh(); } else pickArmy(+d.a); } };
+$('armies').onclick = e => { const d = (e.target as HTMLElement).closest('button')?.dataset ?? pressed; pressed = null; if (!d || !S) return; if (d.w) pickBattle(+d.w); else if (d.m) { pickMarch(+d.m); together = !!d.all; dock(); } else if (d.fr) toFront(+d.fr); else if (d.fo) { aimFront(S, 0, +d.fo); const f = S.players[0].front!.focus; say(f === -2 ? '병력을 골고루 보낼게' : `${f < 0 ? '빈 땅' : S.players[f].name} 쪽으로 병력을 몰아줄게`, 'g'); refresh(); } else if (d.a) { if (sending && sel === +d.a) { close(); refresh(); } else pickArmy(+d.a); } };
+/** 전선을 펼치고 그쪽으로 화면을 옮긴다 */
+function toFront(who: number) {
+  if (!S) return; close(); if (openFront === who) { openFront = -3; refresh(); return; } openFront = who; const F = fronts(w, S, 0), f = F.list.find(q => q.who === who); if (!f) return;
+  const c = [...f.lands].sort((a, b) => F.threat.get(b)! - F.threat.get(a)!)[0], far = Math.max(60, ...f.lands.map(i => w.gap(c, i)).filter(d => d < 200)); centre(c, Math.max(.45, Math.min(near(c), Math.min(W, H) * .42 / far))); refresh();
+}
+$('supply').onclick = () => { if (!S) return; const f = S.players[0].front ??= { on: false, focus: -2 }; f.on = !f.on; openFront = -3; say(f.on ? '남는 병력을 전선으로 알아서 보낼게. 공격은 네가 해' : '자동 보급을 껐어. 병력은 네가 직접 옮겨', f.on ? 'g' : ''); refresh(); };
 $('bDrag').onclick = () => { dragMode = !dragMode; if (small()) $<HTMLDetailsElement>('mine').open = !dragMode; close(); refresh(); };
-$('dBack').onclick = () => { if (S && selBattle >= 0) { if (withdraw(w, S, 0, selBattle)) say('후퇴했어. 병력 10%를 잃었어', 'b'); } else if (S && recall(S, 0, selMarch)) say('군단이 되돌아와'); close(); refresh(); };
+$('dBack').onclick = () => { if (S && selBattle >= 0) { if (withdraw(w, S, 0, selBattle)) say('후퇴했어. 병력 10%를 잃었어', 'b'); } else if (S) { const m = S.marches.find(q => q.id === selMarch), l = m && together ? S.marches.filter(q => q.owner === 0 && q.to === m.to && !q.back && !q.air).map(q => q.id) : [selMarch], n = l.filter(id => recall(S!, 0, id)).length; if (n) say(n > 1 ? `${n}부대가 되돌아와` : '군단이 되돌아와'); } close(); refresh(); };
 $('dStop').onclick = () => { close(); refresh(); };
 document.querySelectorAll<HTMLElement>('#ratio button').forEach(b => b.onclick = () => { ratio = +b.dataset.q!; fixed = 0; $<HTMLInputElement>('nQuick').value = ''; reach = null; dirty = true; refresh(); });
 $('nQuick').oninput = e => { fixed = Math.max(0, Math.floor(+(e.target as HTMLInputElement).value) || 0); reach = null; dirty = true; refresh(); };
@@ -909,7 +945,7 @@ const KEYS: Record<string, () => void> = {
   KeyT: () => { const f = $<HTMLInputElement>(to >= 0 ? 'aN' : 'nQuick'); f?.focus(); f?.select(); },
   KeyA: () => press('bDrag'),
   KeyF: () => press('pSend'), KeyB: () => { if (sel >= 0 && !sending && S!.regions[sel].owner === 0 && S!.regions[sel].city) { tab = tab === 'city' ? 'army' : 'city'; if (tab === 'city') visit(sel); refresh(); } },
-  KeyX: () => press('dBack'), KeyZ: () => airKey('missile'), KeyS: () => airKey('lift'), KeyN: nextArmy, KeyL: () => { const m = $<HTMLDetailsElement>('mine'); mineTab = m.open && mineTab === 'build' ? 'army' : 'build'; m.open = true; towns(); }, KeyJ: () => press('bHire'), Digit1: () => pickGen(1), KeyC: () => press('zHome'), KeyG: () => press('bEra'), KeyV: () => press('bRealm'), KeyM: () => press('bMenu'), KeyH: () => press('bHelp'),
+  KeyX: () => press('dBack'), KeyZ: () => airKey('missile'), KeyS: () => airKey('lift'), KeyN: nextArmy, KeyL: () => { const m = $<HTMLDetailsElement>('mine'); mineTab = m.open && mineTab === 'build' ? 'army' : 'build'; m.open = true; towns(); }, KeyJ: () => press('bHire'), Digit1: () => pickGen(1), KeyC: () => press('zHome'), KeyG: () => press('bEra'), KeyP: () => press('bFront'), KeyV: () => press('bRealm'), KeyM: () => press('bMenu'), KeyH: () => press('bHelp'),
   Enter: () => { press('pGo'); }, Escape: () => { if (joining >= 0 || airAim || sel >= 0 || to >= 0 || sending || pickRally || selMarch >= 0 || selBattle >= 0 || selGen >= 0) { close(); refresh(); } else if (dragMode) press('bDrag'); else press('bMenu'); },
   Equal: () => zoom(1.25), NumpadAdd: () => zoom(1.25), Minus: () => zoom(.8), NumpadSubtract: () => zoom(.8),
   ArrowLeft: () => pan(80, 0), ArrowRight: () => pan(-80, 0), ArrowUp: () => pan(0, 80), ArrowDown: () => pan(0, -80),

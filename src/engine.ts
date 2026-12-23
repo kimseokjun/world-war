@@ -17,11 +17,12 @@ export const GENERALS: Record<GenKind, { name: string; text: string }> = {
   atk: { name: '공격형', text: '보내는 군단 공격력 +10%' }, def: { name: '수비형', text: '맡은 땅 방어력 +15%' }, mob: { name: '기동형', text: '보내는 군단 속도 +20%' },
   rec: { name: '모병형', text: '맡은 땅 병영 생산 +20%' }, occ: { name: '점령형', text: '맡은 땅 점령 속도 +50%' },
 };
+/** Player.front: 새 병력과 후방 병력을 전선으로 보내는 자동 보급. focus는 힘을 몰아줄 나라(-2면 골고루). pins: 병력을 빼 가지 않을 땅 */
 /** hand: 이 시각까지는 플레이어가 직접 다루는 땅이라 장군이 건드리지 않는다. city: 건물을 지을 수 있는 도시. 아니면 자원만 보태는 일반 땅. fresh: 병영에서 나와 아직 아무 데도 안 간 병력. troops: 이 구역에 서 있는 군단. def: 도시가 스스로 가진 방어력. cut: 수도와 길이 끊겼는지 */
 export interface Region { owner: number; troops: number; def: number; base: number; pop: number; cap: number; hold: number; b: Partial<Record<BuildingId, number>>; job: { id: BuildingId; left: number; time: number } | null; focus: Focus; cut: boolean; fresh: number; city: boolean; queue?: BuildingId[]; hand?: number; airReady?: number; samReady?: number }
 /** 안개 밖에서 마지막으로 본 모습. o가 -2면 한 번도 못 본 땅 */
 export interface Known { o: number; c: boolean }
-export interface Player { id: number; name: string; kind: 'human' | 'ai' | 'minor'; stock: Stock; era: number; newFocus: Focus; alive: boolean; capital: number; rally: number; taken: number; lost: number; aim?: { at: number; until: number }; wake?: number; ease?: number; generals?: General[]; offer?: { name: string; kind: GenKind }[]; call?: { at: number; until: number }; known?: Known[]; met?: number[]; helped?: number }
+export interface Player { id: number; name: string; kind: 'human' | 'ai' | 'minor'; stock: Stock; era: number; newFocus: Focus; alive: boolean; capital: number; rally: number; front?: { on: boolean; focus: number }; pins?: number[]; taken: number; lost: number; aim?: { at: number; until: number }; wake?: number; ease?: number; generals?: General[]; offer?: { name: string; kind: GenKind }[]; call?: { at: number; until: number }; known?: Known[]; met?: number[]; helped?: number }
 export interface March { id: number; owner: number; from: number; to: number; path: number[]; leg: number; troops: number; left: number; legTime: number; cut: boolean; back?: boolean; pace?: number; give?: boolean; gen?: number; air?: boolean; shot?: boolean }
 /** 날아가는 미사일 */
 export interface Strike { id: number; owner: number; from: number; to: number; t: number; time: number }
@@ -67,11 +68,13 @@ export const RULES = {
   cities: [2, 3, 5], cityGold: 150, citySlots: 6, cityGuard: 100,
   // 동맹: 최대 수, 깬 뒤 서로 못 치는 시간, 같은 나라에 다시 제안하기까지, 제안이 유효한 시간, 지원 요청 간격(초)
   pact: { max: 2, truce: 30, again: 30, wait: 40, help: 60 },
+  // 전선 보급: 옮길 최소 인원, 땅마다 바라는 기본 인원, 집중한 전선과 빈 땅 쪽의 비중
+  front: { min: 30, base: 200, focus: 4, empty: .35 },
   areaMen: 50,   // 지역을 다 차지하면 땅 하나마다 분당 이만큼 수도에 병력이 더 나온다
   sight: { land: 2, ally: 1, port: [180, 280, 380], air: .6 },   // 시야: 내 땅과 동맹 땅에서 몇 칸, 항구 레벨별 바닷길, 공항 사거리의 몇 배
   buildQueue: 3,   // 도시마다 예약할 수 있는 건물 수
   // 장군: 인원(0이면 기능을 닫는다. 1로 바꾸면 다시 열림), 맡는 범위(칸), 직접 움직인 땅을 비켜 주는 시간(초)
-  levelMen: [.4, .5, 1],   // 난이도별 AI 병력 생산
+  levelMen: [.4, .7, 1],   // 난이도별 AI 병력 생산
   generals: 0, genReach: 2, handSec: 45,
   winShare: 0.6,
 };
@@ -156,7 +159,7 @@ export class World {
     for (const e of map.edges) if (inside(e.a) && inside(e.b)) { this.adj[e.a].push({ to: e.b, kind: e.kind }); this.adj[e.b].push({ to: e.a, kind: e.kind }); }
   }
   live(i: number): boolean { return !this.zone || this.zone.includes(i); }
-  /** 난이도별 AI 병력 생산. 넓은 맵은 손이 바빠서 더 낮다 */
+  /** 난이도별 AI 병력 생산. */
   get aiMen(): number[] { return this.map.ai ?? RULES.levelMen; }
   /** 이기는 데 필요한 땅 수 */
   get goal(): number { return Math.ceil(this.size * (this.map.win ?? RULES.winShare)); }
@@ -226,7 +229,7 @@ export function newGame(w: World, start: number, name: string, seed: number, hum
   }
   const add = (nm: string, kind: Player['kind'], capital: number) => {
     const id = s.players.length;
-    s.players.push({ id, name: nm, kind, stock: { ...RULES.start }, era: 0, newFocus: 'none', alive: true, capital, rally: -1, taken: 0, lost: 0 });
+    s.players.push({ id, name: nm, kind, stock: { ...RULES.start }, era: 0, newFocus: 'none', alive: true, capital, rally: -1, taken: 0, lost: 0, front: kind === 'human' ? { on: true, focus: -2 } : undefined });
     return id;
   };
   caps.forEach((c, i) => {
@@ -588,7 +591,41 @@ function runMuster(w: World, s: State, p: number, t: ReturnType<typeof totals>, 
   const pl = s.players[p], plan = muster(w, s, p, t), f = plan.men ? Math.min(1, (t.limit - t.troops) / (plan.men * sec / 60)) : 0;
   for (const [i, rate] of plan.rate) { const g = s.regions[i], n = rate * f * sec / 60; g.troops += n; g.fresh += n; }
   // 일정 인원이 모이면 집결지로 보낸다. 싸우는 땅의 병력은 그 자리를 지킨다
-  if (pl.rally >= 0) { const kept = posts(w, s, p); s.regions.forEach((g, i) => { if (g.owner === p && !kept.has(i) && i !== pl.rally && g.fresh >= RULES.gather && !battleAt(s, i)) { const n = Math.floor(Math.min(g.fresh, g.troops)); if (n >= 1 && send(w, s, p, i, pl.rally, n)) g.fresh = 0; } }); }
+  if (pl.rally >= 0 && !pl.front?.on) { const kept = posts(w, s, p); s.regions.forEach((g, i) => { if (g.owner === p && !kept.has(i) && i !== pl.rally && g.fresh >= RULES.gather && !battleAt(s, i)) { const n = Math.floor(Math.min(g.fresh, g.troops)); if (n >= 1 && send(w, s, p, i, pl.rally, n)) g.fresh = 0; } }); }
+}
+
+/** 한 나라와 맞닿은 내 땅 묶음. who가 -1이면 주인 없는 땅 쪽 */
+export interface Front { who: number; lands: number[]; mine: number; coming: number; foe: number }
+/** 내 땅마다 맞닿은 상대 중 가장 위협적인 쪽 하나에 넣는다. threat은 땅마다 바로 옆에 있는 적 병력 */
+export function fronts(w: World, s: State, p: number): { list: Front[]; of: Map<number, Front>; threat: Map<number, number> } {
+  const by = new Map<number, Front>(), of = new Map<number, Front>(), threat = new Map<number, number>(), foes = new Map<number, Set<number>>();
+  s.regions.forEach((g, i) => {
+    if (g.owner !== p) return; const sum = new Map<number, number>();
+    for (const e of w.adj[i]) { const o = s.regions[e.to].owner; if (o === p || friend(s, p, o)) continue; sum.set(o, (sum.get(o) ?? 0) + (o < 0 ? 0 : s.regions[e.to].troops)); if (!foes.has(o)) foes.set(o, new Set()); foes.get(o)!.add(e.to); }
+    if (!sum.size) return; const who = [...sum].sort((a, b) => +(b[0] >= 0) - +(a[0] >= 0) || b[1] - a[1])[0][0];
+    let f = by.get(who); if (!f) by.set(who, f = { who, lands: [], mine: 0, coming: 0, foe: 0 }); f.lands.push(i); f.mine += g.troops; of.set(i, f); threat.set(i, sum.get(who)!);
+  });
+  for (const m of s.marches) if (m.owner === p && !m.give) { const f = of.get(m.to); if (f) f.coming += m.troops; }
+  for (const f of by.values()) if (f.who >= 0) for (const i of foes.get(f.who)!) f.foe += s.regions[i].troops;
+  return { list: [...by.values()].sort((a, b) => +(b.who >= 0) - +(a.who >= 0) || b.foe - a.foe), of, threat };
+}
+/** 땅을 지키는 땅으로 고정하거나 푼다. 고정한 땅의 병력은 자동 보급이 데려가지 않는다 */
+export function setPin(s: State, p: number, r: number, on: boolean) { const pl = s.players[p], l = (pl.pins ?? []).filter(i => i !== r); if (on && s.regions[r].owner === p) l.push(r); pl.pins = l; }
+export function aimFront(s: State, p: number, who: number) { const f = s.players[p].front; if (f) f.focus = f.focus === who ? -2 : who; }
+/** 국경에 닿지 않은 땅의 병력을 전선으로 보낸다. 공격은 하지 않는다 */
+function supply(w: World, s: State, p: number) {
+  const pl = s.players[p], fr = pl.front; if (!fr?.on || !pl.alive) return; pl.pins = pl.pins?.filter(i => s.regions[i].owner === p);
+  if (fr.focus >= -1 && (fr.focus >= 0 && !s.players[fr.focus]?.alive || friend(s, p, fr.focus))) fr.focus = -2;
+  const { of, threat, list } = fronts(w, s, p); if (!of.size) return; const war = list.some(f => f.who >= 0), have = new Map<number, number>();
+  for (const i of of.keys()) have.set(i, s.regions[i].troops); for (const m of s.marches) if (m.owner === p && have.has(m.to)) have.set(m.to, have.get(m.to)! + m.troops);
+  const hot = list.some(f => f.who === fr.focus), need = (i: number) => { const f = of.get(i)!; return (RULES.front.base + threat.get(i)! * 1.1) * (f.who < 0 && war ? RULES.front.empty : 1) * (hot && f.who === fr.focus ? RULES.front.focus : 1); };
+  s.regions.forEach((g, i) => {
+    if (g.owner !== p || g.hold < 1 || g.troops < 1 || pl.pins?.includes(i) || battleAt(s, i)) return; const f = of.get(i);
+    // 국경 땅은 그대로 두되, 힘을 몰아주는 중이면 다른 전선의 새 병력만 보낸다
+    if (f && (!hot || f.who === fr.focus)) return; const n = Math.floor(f ? Math.min(g.fresh, g.troops) : g.troops); if (n < (f || (g.b.barracks ?? 0) || pl.capital === i ? RULES.gather : RULES.front.min)) return;
+    const d = w.hops(i), l = [...of.keys()].filter(j => j !== i && (!f || of.get(j)!.who === fr.focus)).map(j => ({ j, v: need(j) / (have.get(j)! + n * .5 + 100) / (2 + d[j]) })).sort((a, b) => b.v - a.v);
+    for (const { j } of l.slice(0, 4)) if (send(w, s, p, i, j, n)) { have.set(j, have.get(j)! + n); break; }
+  });
 }
 
 export interface Forecast { atkMul: number; defMul: number; ratio: number; chance: number; survivors: number; time: number }
@@ -710,7 +747,7 @@ export function step(w: World, s: State, dt: number) {
     const t = totals(w, s, p.id); count[p.id] = t.regions; grow[p.id] = 1 + bonus(w, s, p.id).growth; short[p.id] = t.net.food < t.make.food * .2;
     for (const k of Object.keys(t.net) as Res[]) { p.stock[k] += t.net[k] * dt / 60; if (p.stock[k] < 0) { p.stock[k] = 0; if (k === 'food') grow[p.id] = 0; } }
     if (t.net.food > 0) grow[p.id] *= 1 + Math.min(RULES.foodGrowth, t.net.food / Math.max(1, t.foodUse) * 2);
-    if (tick) runMuster(w, s, p.id, t, 2);
+    if (tick) { runMuster(w, s, p.id, t, 2); supply(w, s, p.id); }
   }
   if (tick) runAreas(w, s);
   const war = new Set(s.battles.map(b => b.region));
