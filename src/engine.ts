@@ -56,7 +56,7 @@ export const RULES = {
   cutPower: 0.8, cutLossPerSec: 0.002,
   homeSpeed: 1.5,   // 점령이 끝난 내 땅끼리 이동할 때 속도 배수
   luck: 0.1, retreat: 0.2, withdrawLoss: 0.1,
-  battle: { base: 15, even: 7.5, perThousand: 4.5, sizeMax: 22.5 },   // 전투 시간(초): 기본 + 팽팽할수록 + 규모가 클수록
+  battle: { min: 4, base: 22, perThousand: 4.5, sizeMax: 22.5 },   // 전투 시간(초): 비등하면 base + 규모, 한쪽이 압도할수록 min에 가까워진다
   marchTime: 1.5,   // 땅과 바다로 가는 시간 배수. 하늘길은 그대로
   holdPerThousand: 1 / 22.5, holdMinSec: 6,   // 점령: 주둔 1,000명이면 22.5초. 인원에 정비례, 아무리 많아도 6초
   // 레벨별 건설비 배수. 목재는 조금만 늘고, 남기 쉬운 금과 철이 많이 든다
@@ -589,14 +589,14 @@ export function forecastGroup(w: World, s: State, parts: { path: number[]; n: nu
 
 /** 전투가 걸리는 시간(초). a·d는 전투력, men은 양쪽 인원 합 */
 export function battleTime(a: number, d: number, men: number): number {
-  const q = RULES.battle; return d < 1 ? 0 : q.base + q.even * Math.min(a, d) / Math.max(a, d) + Math.min(q.sizeMax, men / 1000 * q.perThousand);
+  const q = RULES.battle; return d < 1 ? 0 : q.min + (q.base - q.min + Math.min(q.sizeMax, men / 1000 * q.perThousand)) * Math.min(a, d) / Math.max(a, d);
 }
 const drag = (a: number, d: number) => Math.atanh(Math.min(.97, Math.min(a, d) / Math.max(a, d, 1e-9)));
 const powers = (w: World, s: State, b: Battle) => [b.n * b.mul, guards(s, b.region) * defence(w, s, b.region) * b.luck];
 /** 전투가 끝날 때까지 남은 시간(초) 예상 */
 export function battleLeft(w: World, s: State, b: Battle): number { const [a, d] = powers(w, s, b); return b.k > 0 ? Math.min(Math.max(0, 90 - b.t), drag(a, d) / b.k) : 0; }
 /** 지원군이 오면 지금 전력에 맞춰 소모 속도를 다시 정한다. 안 그러면 전투가 한없이 늘어진다 */
-function repace(w: World, s: State, b: Battle) { const [a, d] = powers(w, s, b); b.k = drag(a, d) / Math.max(1, battleTime(a, d, b.n + guards(s, b.region))); }
+function repace(w: World, s: State, b: Battle) { const [a, d] = powers(w, s, b); const t = battleTime(a, d, b.n + guards(s, b.region)); b.k = drag(a, d) / Math.max(1, t * .5, t - b.t); }
 
 /** 싸우고 있는 전투에서 공격 측이 이길 확률. 운은 아직 모르는 것으로 친다 */
 export function battleOdds(w: World, s: State, b: Battle): number {
