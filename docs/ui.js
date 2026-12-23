@@ -1,5 +1,5 @@
 // 화면과 입력. 게임 상태는 engine의 명령으로만 바꾼다.
-import { RULES, sendGroup, fronts, gatherFront, setRallyFront, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, cityNext, perk, POLICIES, policyCost, adopt, citiesOf, foundCost, foundBlock, foundCity, dropCity, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, newGame, newMatch, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
+import { RULES, sendGroup, fronts, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, cityNext, perk, POLICIES, policyCost, adopt, citiesOf, foundCost, foundBlock, foundCity, dropCity, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, newGame, newMatch, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
 import { Net, SEATS } from './net.js';
 import { LEVELS, askHelp, askJoin, runAI } from './ai.js';
 import { STEPS, BUNDLE, TIPS, newTutorial, tutorialWorld } from './tutorial.js';
@@ -1258,8 +1258,7 @@ const CMD = {
     recall: (s, p, id) => !!recall(s, p, id), withdraw: (s, p, id) => !!withdraw(w, s, p, id),
     build: (s, p, r, id) => own(s, p, r) && Object.hasOwn(BUILDINGS, id) ? orderBuild(w, s, p, r, id) : null, unqueue: (s, p, r, i) => unqueue(s, p, r, i), demolish: (s, p, r, id) => demolish(s, p, r, id),
     found: (s, p, r) => foundCity(s, p, r), drop: (s, p, r) => dropCity(s, p, r), era: (s, p) => advanceEra(s, p), policy: (s, p, id) => adopt(s, p, id),
-    rally: (s, p, r) => { s.players[p].rally = r >= 0 && own(s, p, r) ? r : -1; s.players[p].rallyFront = undefined; },
-    gather: (s, p, who, q) => gatherFront(w, s, p, who, q), rallyFront: (s, p, who) => setRallyFront(s, p, who < -1 ? undefined : who),
+    rally: (s, p, r) => { s.players[p].rally = r >= 0 && own(s, p, r) ? r : -1; },
     launch: (s, p, a, b) => launch(w, s, p, a, b), lift: (s, p, a, b, n) => own(s, p, a) && n >= 1 && airlift(w, s, p, a, b, n),
     invite: (s, p, q) => invite(s, p, q), accept: (s, p, q) => s.offers?.some(o => o.from === q && o.to === p) ? join(w, s, q, p) : false, decline: (s, p, q) => decline(s, q, p), breakup: (s, p, q) => breakPact(s, p, q),
     joint: (s, p, q, at) => s.players[q]?.kind === 'human' && !s.players[q].sub ? callFriend(s, p, q, at) : askJoin(w, s, p, q, at), help: (s, p, q, at) => s.players[q]?.kind === 'human' && !s.players[q].sub ? cry(s, p, q, at) : askHelp(w, s, p, q, at ?? undefined),
@@ -2076,12 +2075,10 @@ function dockAll() {
         const F = fronts(w, S, ME), hit = go, rest = mine.filter(q => !F.of.has(q.i) && q.x.hold >= 1), taking = mine.filter(q => !F.of.has(q.i) && q.x.hold < 1), sum = (l) => l.reduce((n, q) => n + q.x.troops, 0);
         if (openFront === -2 ? !rest.length : openFront > -3 && !F.list.some(f => f.who === openFront))
             openFront = -3;
-        const at0 = S.players[ME].rallyFront, spareN = sum(rest);
-        const orders = (who) => `<div class="ord"><span>${spareN >= 1 ? `후방 ${short(spareN)}명 여기로 보내기` : '후방에 보낼 병력이 없어'}</span>${spareN >= 1 ? `<div>${[25, 50, 75, 100].map(q => `<button data-ga="${who}" data-sh="${q}">${q}%</button>`).join('')}</div>` : ''}<button data-rf="${who}" aria-pressed="${at0 === who}">${at0 === who ? '새 병력 집결 해제' : '새 병력 여기로 모으기'}</button></div>`;
         const row = (f) => {
             const me = f.mine + f.coming, st = f.who < 0 ? '' : f.lands.some(hitBy) ? ['warn', '교전 중'] : me < f.foe * .8 ? ['warn', '위험'] : me > f.foe * 1.3 ? ['good', '우세'] : ['', '비등'], open = f.who === openFront;
-            return `<button data-fr="${f.who}" class="fr" aria-expanded="${open}"><b><i style="background:${color(f.who)}"></i>${f.who < 0 ? '빈 땅 쪽' : `${esc(S.players[f.who].name)} 전선`}</b><b>${f.lands.length}곳</b><small>나 ${short(me)}${f.who < 0 ? '명' : ` : 적 ${short(f.foe)}`}${st ? ` <em class="${st[0]}">${st[1]}</em>` : ''}${at0 === f.who ? ' <em class="on">새 병력 집결</em>' : ''}</small></button>`
-                + (open ? `<div class="in">${orders(f.who)}${mine.filter(q => F.of.get(q.i) === f).map(armyRow).join('')}</div>` : '');
+            return `<button data-fr="${f.who}" class="fr" aria-expanded="${open}"><b><i style="background:${color(f.who)}"></i>${f.who < 0 ? '빈 땅 쪽' : `${esc(S.players[f.who].name)} 전선`}</b><b>${f.lands.length}곳</b><small>나 ${short(me)}${f.who < 0 ? '명' : ` : 적 ${short(f.foe)}`}${st ? ` <em class="${st[0]}">${st[1]}</em>` : ''}</small></button>`
+                + (open && mine.some(q => F.of.get(q.i) === f) ? `<div class="in">${mine.filter(q => F.of.get(q.i) === f).map(armyRow).join('')}</div>` : '');
         };
         // 같은 곳을 치는 전투와 부대는 한 줄로 합친다
         const goal = new Map();
@@ -2203,7 +2200,7 @@ function realmAll() {
         h += `<h3>정책 ${p.policies?.length ?? 0}/${RULES.policy.max}</h3>${taken(ME)}${p.cards?.length ? `<p>다음 정책까지 지식 ${num(Math.min(policyCost(S, ME), p.stock.sci))}/${num(policyCost(S, ME))}</p><div class="bar"><i style="width:${Math.min(100, p.stock.sci / policyCost(S, ME) * 100)}%"></i></div><div class="row"><button id="rPol">카드 보기</button></div>` : p.era < 1 ? '<p>중세 시대가 되면 지식으로 정책을 고를 수 있어.</p>' : ''}`;
     const live = muster(w, S, ME, t), all = [...live.rate].sort((a, b) => b[1] - a[1]);
     h += `<h3>병력 생산</h3><p>${live.stop ? `<b class="warn">${live.stop}.</b> 인구를 늘리거나 땅을 넓히면 다시 나와.` : `분당 <b>${num(live.men)}명</b>: ${all.map(([i, n]) => `${R[i].name} ${Math.round(n)}`).join(', ')}`}</p><p>병력 ${num(t.troops)} / 한도 ${num(t.limit)}명. 한도는 기본 ${RULES.armyBase}명에 인구의 ${RULES.armyPerPop * 100}%, 관청마다 ${RULES.hallMen}명씩 더해져. 땅 하나마다 병영 생산이 ${RULES.landMen * 100}%씩 늘어.</p>
-    <p>${p.rallyFront !== undefined ? `새 병력이 <b>${p.rallyFront < 0 ? '빈 땅 쪽' : `${esc(S.players[p.rallyFront].name)} 전선`}</b>으로 가.` : p.rally >= 0 ? `새 병력이 <b>${R[p.rally].name}</b>에 모여.` : '집결지가 없어서 새 병력이 각 땅에 남아.'}</p><div class="row"><button id="rlP">집결지 고르기</button>${p.rally >= 0 || p.rallyFront !== undefined ? '<button id="rlX">집결지 해제</button>' : ''}</div>`;
+    <p>${p.rally >= 0 ? `새 병력이 <b>${R[p.rally].name}</b>에 모여.` : '집결지가 없어서 새 병력이 각 땅에 남아.'}</p><div class="row"><button id="rlP">집결지 고르기</button>${p.rally >= 0 ? '<button id="rlX">집결지 해제</button>' : ''}</div>`;
     const ar = S.regions.map((g, i) => ({ g, i })).filter(x => x.g.owner === ME && x.g.troops >= 1).sort((a, b) => b.g.troops - a.g.troops);
     h += `<h3>군단 ${ar.length}개</h3><div class="row list">${ar.map(x => `<button data-go="${x.i}">${R[x.i].name} ${short(x.g.troops)}${x.g.cut ? ' (고립)' : ''}</button>`).join('') || '<p>서 있는 군단이 없어.</p>'}</div>`;
     h += areaList(true);
@@ -2217,7 +2214,7 @@ function realmAll() {
         wire(inner, openCity, () => { const top = $('realm').scrollTop; realm(); $('realm').scrollTop = top; });
     $('realmBody').querySelectorAll('[data-see]').forEach(b => b.onclick = () => { $('realm').close(); go2(+b.dataset.see); refresh(); });
     $('rlP').onclick = () => { $('realm').close(); close(); dragMode = false; pickRally = true; refresh(); };
-    if (p.rally >= 0 || p.rallyFront !== undefined)
+    if (p.rally >= 0)
         $('rlX').onclick = () => { act('rally', -1); realm(); };
     $('realmBody').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { $('realm').close(); tab = 'army'; select(+b.dataset.go); centre(sel); });
 }
@@ -2855,40 +2852,24 @@ $('eHome').onclick = () => leave(false);
 // 목록은 계속 새로 그려지므로, 누르기 시작한 줄을 기억해 두고 처리한다
 let pressed = null;
 $('armies').onpointerdown = e => { const b = e.target.closest('button'); pressed = b ? { ...b.dataset } : null; };
-$('armies').onclick = e => {
-    const d = e.target.closest('button')?.dataset ?? pressed;
-    pressed = null;
-    if (!d || !S)
-        return;
-    if (d.w)
-        pickBattle(+d.w);
-    else if (d.m) {
-        pickMarch(+d.m);
-        together = !!d.all;
-        dock();
-    }
-    else if (d.ga) {
-        const n = act('gather', +d.ga, +d.sh / 100);
-        say(n ? `후방에서 ${num(n)}명이 출발했어` : '그 전선까지 갈 수 있는 후방 병력이 없어', n ? 'g' : 'b');
+$('armies').onclick = e => { const d = e.target.closest('button')?.dataset ?? pressed; pressed = null; if (!d || !S)
+    return; if (d.w)
+    pickBattle(+d.w);
+else if (d.m) {
+    pickMarch(+d.m);
+    together = !!d.all;
+    dock();
+}
+else if (d.fr)
+    toFront(+d.fr);
+else if (d.a) {
+    if (sending && sel === +d.a) {
+        close();
         refresh();
     }
-    else if (d.rf) {
-        const on = S.players[ME].rallyFront === +d.rf;
-        act('rallyFront', on ? -2 : +d.rf);
-        say(on ? '새 병력이 각자 나온 땅에 남아' : `새 병력은 ${+d.rf < 0 ? '빈 땅 쪽' : `${S.players[+d.rf].name} 전선`}으로 가`, on ? '' : 'g');
-        refresh();
-    }
-    else if (d.fr)
-        toFront(+d.fr);
-    else if (d.a) {
-        if (sending && sel === +d.a) {
-            close();
-            refresh();
-        }
-        else
-            pickArmy(+d.a);
-    }
-};
+    else
+        pickArmy(+d.a);
+} };
 /** 그 묶음에 든 땅. 후방은 병력이 있는 땅만 */
 function groupOf(who) { const F = fronts(w, S, ME); return who === -2 ? S.regions.map((_, i) => i).filter(i => S.regions[i].owner === ME && S.regions[i].troops >= 1 && S.regions[i].hold >= 1 && !F.of.has(i)) : F.list.find(f => f.who === who)?.lands ?? []; }
 /** 전선을 펼치고 그쪽으로 화면을 옮긴다 */
