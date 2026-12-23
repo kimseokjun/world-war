@@ -2,7 +2,7 @@
 import { vision, friend, truce, allied, alliesOf, pactBlock, join, leave as breakPact, invite, decline, askWait, travelTime, posts, guards, forecastGroup, sendGroup, send, launch, airlift, airBlock, airRange, RULES, rand, advanceEra, setFocus, foundCity, foundBlock, foundCost, cityCap } from './engine.js';
 export const LEVELS = [
     { name: '쉬움', text: '느긋하고, 확실할 때만 공격해. 병력 생산은 너의 40%', every: 12, hits: 1, moves: 2, sure: 1.25 },
-    { name: '보통', text: '적당한 속도로 판단해. 병력 생산은 너의 70%', every: 8, hits: 1, moves: 3, sure: 1.1 },
+    { name: '보통', text: '적당한 속도로 판단해. 병력 생산은 너의 50%', every: 8, hits: 1, moves: 3, sure: 1.1 },
     { name: '어려움', text: '쉴 틈 없이 여러 곳을 쳐. 병력 생산은 너와 같아', every: 4, hits: 2, moves: 6, sure: 1 },
 ];
 const turn = (s, dt, every, id) => { const phase = (id * .77) % every; return Math.floor((s.t - phase) / every) !== Math.floor((s.t - dt - phase) / every); };
