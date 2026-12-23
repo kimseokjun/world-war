@@ -57,6 +57,7 @@ body.solid{background:#04141a}body.solid::before{content:'';position:fixed;inset
 #rank small{color:var(--mute);font-size:13px}
 @media(max-width:760px){#rank[open]{z-index:3;width:210px}#rank li{padding:7px 0}}
 @media(max-width:760px){#rank,#mine{width:auto;padding:7px 11px;z-index:1}#rank{left:8px;max-width:210px}#mine{right:8px;font-size:14px}#mine[open]{width:142px;padding:7px 9px}#gens:empty{display:none}#gens,#armies{max-height:166px;gap:0;margin-top:0}:is(#gens,#armies) button{min-height:40px;padding:2px 5px;font-size:14px;border-width:1px 0 0;border-radius:0;background:none;gap:0 4px}:is(#gens,#armies) button[aria-pressed=true]{background:var(--ink);border-radius:6px}body.open #armies{max-height:82px}body.open #gens:not(:empty),body.open #gens:not(:empty)~#armies{display:none}}
+#tip{left:50%;transform:translateX(-50%);bottom:calc(var(--dh,80px) + 22px);width:350px;padding:12px 14px;z-index:3;border:2px solid #d99a1c}#tip b:first-child{font-size:17px}#tip p{margin:3px 0 0;font-size:15px;line-height:1.45}@media(max-width:760px){#tip{left:8px;right:66px;transform:none;width:auto;padding:10px 12px}#tip p{font-size:14px}body.open #tip{display:none}}
 #offer{left:50%;transform:translateX(-50%);bottom:calc(var(--dh,80px) + 22px);width:330px;padding:12px 14px;z-index:4;border:2px solid #177245}#offer p{margin:0}#offer small{display:block;color:var(--mute);font-size:13px}#offer i,#dName i{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid #0004;margin-right:7px}@media(max-width:760px){#offer{left:8px;right:66px;transform:none;width:auto}body.open #offer{display:none}}
 #rank li[role=button]{cursor:pointer;border-radius:6px}#rank li[role=button]:hover{background:#e4eeea}#rank em{font-style:normal;font-size:12px;font-weight:700;padding:1px 6px;border-radius:5px;background:#177245;color:#fff}#rank em.off{background:#8a5a00}
 #zoom{position:fixed;right:12px;bottom:12px;display:grid;gap:6px}#zoom button{width:44px;padding:0;font-size:18px;box-shadow:0 2px 8px #0624}
@@ -73,10 +74,11 @@ body.solid{background:#04141a}body.solid::before{content:'';position:fixed;inset
 .tut #rank{display:none}.tut #bEra{top:calc(var(--th,92px) + var(--ch,110px) + 8px)}.tut #log{top:calc(var(--th,92px) + var(--ch,110px) + 8px)}
 .glow{animation:glow 1s ease-in-out infinite alternate;outline:3px solid #ffd23f!important;outline-offset:2px}@keyframes glow{to{outline-color:#ffd23f44}}
 @media(max-width:760px){#coach{left:8px;transform:none;width:calc(100vw - 166px);padding:9px 11px}#cBody>b{font-size:16px}#coach p{font-size:14px;line-height:1.4}.tut.city #coach{display:none}.tut #armies{max-height:84px}}
-.onlytut{display:none}.tut .onlytut{display:block}.tut #mSave,.tut #mQuit{display:none}
+.tut .onlygame{display:none}.onlytut{display:none}.tut .onlytut{display:block}.tut #mSave,.tut #mQuit{display:none}
 </style>
 <section id="coach" class="card" hidden aria-live="polite"><div id="cBody"></div><button id="cNext" class="go">다음</button></section>
 <div id="log" aria-live="polite"></div>
+<section id="tip" class="card" hidden aria-live="polite"><b id="tT"></b><p id="tP"></p><div class="row"><button id="tOk" class="go">알겠어</button><button id="tSee" hidden>보기</button></div></section>
 <section id="offer" class="card" hidden aria-live="polite"><p id="ofT"></p><div class="row"><button id="ofY" class="go">맺기</button><button id="ofN">거절</button></div></section>
 <div id="zoom"><button id="zIn" aria-label="확대">＋</button><button id="zOut" aria-label="축소">−</button><button id="zHome" data-k="C" aria-label="내 수도로 이동" hidden>수도</button></div>
 
@@ -194,7 +196,7 @@ dialog h2{font-size:32px}dialog li{margin:7px 0}dialog ul{padding-left:20px;marg
 </dl></div>
 <button id="bClose" class="go wide">닫기</button></dialog>
 <dialog id="menu"><h2>잠깐 멈춤</h2><p>메뉴가 열려 있는 동안은 게임이 멈춰.</p>
-<button id="mGo" class="go wide">계속하기</button><div class="lv" data-lv></div><div class="qual" id="mQual"></div><button id="mHelp" class="wide">규칙</button><button id="mView" class="wide">입체 지도로 보기</button><button id="mSave" class="wide">저장하고 나가기</button><button id="mQuitT" class="wide onlytut">튜토리얼 나가기</button><button id="mQuit" class="wide warn">포기하고 나가기</button>
+<button id="mGo" class="go wide">계속하기</button><div class="lv" data-lv></div><div class="qual" id="mQual"></div><div class="qual onlygame" id="mTips"></div><button id="mHelp" class="wide">규칙</button><button id="mView" class="wide">입체 지도로 보기</button><button id="mSave" class="wide">저장하고 나가기</button><button id="mQuitT" class="wide onlytut">튜토리얼 나가기</button><button id="mQuit" class="wide warn">포기하고 나가기</button>
 <div id="mSure" hidden><p><b>정말 포기할까?</b> 이 판은 지워지고 다시 이어할 수 없어.</p><div class="row"><button id="mNo">아니</button><button id="mYes" class="go">포기하기</button></div></div></dialog>
 <dialog id="end"><h2 id="eT"></h2><p id="eP"></p><div class="row"><button id="eHome">처음으로</button><button id="eWatch">계속 보기</button><button id="eNew" class="go">새 판 시작</button></div></dialog>
 <script type="module" src="ui.js"></script>

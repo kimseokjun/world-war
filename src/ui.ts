@@ -1,7 +1,7 @@
 // 화면과 입력. 게임 상태는 engine의 명령으로만 바꾼다.
 import { RULES, sendGroup, fronts, Front, vision, remember, areaMen, areasOf, buildCost, tidy, planned, plannedSlots, queueBlock, order as orderBuild, unqueue, canPay, defence, allied, truce, friend, alliesOf, pactBlock, askWait, join, leave as breakPact, invite, decline, GENERALS, GenKind, General, genCap, offer, hire, assign, command, posts, touch, battleOdds, cityCap, citiesOf, foundCost, foundBlock, foundCity, dropCity, Strike, filled, launch, airlift, airBlock, airRange, samOver, crossMul, forecastGroup, travelTime, Battle, battleAt, battleLeft, withdraw, holdRate, ERAS, RES, BUILDINGS, SPECIALS, maxLevel, World, State, Stock, Res, March, MapDef, BuildingId, GameEvent, newGame, step, send, recall, totals, yields, forecast, guards, cityMax, slots, slotInfo, demolish, muster, musterRate, advanceEra } from './engine.js';
 import { LEVELS, askHelp, askJoin, runAI } from './ai.js';
-import { STEPS, newTutorial, tutorialWorld } from './tutorial.js';
+import { STEPS, BUNDLE, TIPS, Tip, newTutorial, tutorialWorld } from './tutorial.js';
 import { Globe, Mark, Mover, built, cityScale, plotSpots, samSpot, cloudSpots, hazeSprite, hazeAt, MAX_K, swell, around, project } from './globe.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -528,7 +528,7 @@ function groupSend(b: number) {
   if (!src.length) return; if (!go.length) { say('그곳까지 이어진 길이 없어', 'b'); return; }
   if (!peace && friend(S, 0, o)) { say(`동맹을 깬 지 얼마 안 돼서 ${Math.ceil(truce(S, 0, o))}초 뒤에 칠 수 있어`, 'b'); return; }
   if (!peace) { const pc = forecastGroup(w, S, go.map(x => ({ path: x.path!, n: x.n }))).chance, now = performance.now(); if (pc < .7 && !(sure.to === b && now < sure.until)) { sure = { to: b, until: now + 4000 }; say(`${R[b].name} 승률이 ${Math.round(pc * 100)}%야. 그래도 치려면 한 번 더 눌러`, 'b'); return; } }
-  const t = Math.max(...go.map(x => travelTime(w, S!, 0, x.path!))), n = sendGroup(w, S, 0, go, b); if (!n) return; for (const x of go) handOver(x.r, b, x.path); sure.to = -1;
+  const t = Math.max(...go.map(x => travelTime(w, S!, 0, x.path!))), n = sendGroup(w, S, 0, go, b); if (!n) return; for (const x of go) handOver(x.r, b, x.path); sure.to = -1; if (group.length > 1) bundled = true;
   say(`군단 ${go.length}개 ${num(n)}명, ${R[b].name} ${pal(b) ? '지원' : peace ? '이동' : `공격 출발. ${Math.ceil(t)}초 뒤 같이 도착해`}${peace ? ' 출발' : ''}${go.length < src.length ? `. ${src.length - go.length}개는 길이 없어서 남았어` : ''}`); close(); refresh();
 }
 /** 그린 선. 한 바퀴 두르지 않고 쭉 그었으면 그 선을 대각선으로 하는 네모로 본다 */
@@ -787,7 +787,7 @@ function dockAll() {
   put('dHint', aim && moved > 6 ? `<b>${aimText}</b>` : bt ? `<b>${R[bt.region].name} 전투 중</b> ${num(bt.n)}명 대 ${num(guards(S, bt.region))} · 약 ${Math.ceil(battleLeft(w, S, bt))}초<br>${bt.by === 0 ? '내' : esc(S.players[bt.by].name) + ' 공격'} 승률 ${Math.round(battleOdds(w, S, bt) * 100)}%` : m ? (m.back ? `${ro(R[m.to].name)} 돌아가는 중` : `${ro(R[m.to].name)} 가는 중인 ${num(together ? S.marches.filter(q => q.owner === 0 && q.to === m.to && !q.back && !q.air).reduce((n, q) => n + q.troops, 0) : m.troops)}명`) : gn ? placing ? `<b>${gn.name} 장군</b> 맡길 <b>내 땅</b>을 눌러줘. 거기서 ${RULES.genReach}칸 안을 맡아` : `<b>${gn.name}</b> ${GENERALS[gn.kind].name} · ${R[gn.at].name} 일대 ${[...post.values()].filter(q => q === gn).length}곳<br>${GENERALS[gn.kind].text}` : lasso ? '데려갈 군단들을 <b>빙 둘러</b> 그려줘' : sending && group.length > 1 ? `<b>군단 ${group.length}개 ${num(total(group))}명</b> 목적지를 눌러줘. 초록은 이동, 빨강은 공격` : sending ? `<b>${R[sel].name} ${num(quick(sel))}명</b> 목적지를 눌러줘. 초록은 이동, 빨강은 공격` : airAim ? `<b>${R[airAim.from].name} 공항</b> ${airAim.kind === 'missile' ? `미사일을 쏠 땅을 눌러줘. ${costText(RULES.air.cost)}` : `${num(liftN())}명을 내릴 땅을 눌러줘. 한 번에 ${RULES.air.lift}명까지`}` : pickRally ? '집결지로 쓸 <b>내 땅</b>을 지도에서 눌러줘'  : dragMode && !dragged ? '군단을 끌어서 목적지에 놓거나, 군단을 누르고 목적지를 눌러줘' : '');
   if (joining >= 0) put('dHint', `<b>${jo(esc(S.players[joining].name), '과', '와')}</b> 같이 칠 땅을 눌러줘`);
   $('dHint').hidden = !$('dHint').innerHTML; $('dBack').hidden = bt ? bt.by !== 0 : !m || !!m.back; put('dBack', bt ? '후퇴' : '회군'); $('gBar').hidden = !gn || placing; if (gn) { $('gHold').setAttribute('aria-pressed', String(gn.order === 'hold')); $('gPush').setAttribute('aria-pressed', String(gn.order === 'push')); } $('dStop').hidden = !lasso && joining < 0 && !gn && !bt && !m && !sending && !pickRally && !airAim; $('ratio').hidden = !!gn || !!bt || !!m || pickRally || !(dragMode || sending || airAim?.kind === 'lift'); $('bDrag').hidden = lasso || joining >= 0 || !!gn || !!bt || !!m || pickRally || !!airAim || (sending && !dragMode);
-  $('dock').classList.toggle('bare', !(joining >= 0 || gn || bt || m || airAim || pickRally || dragMode || sending || lasso)); $('bLasso').hidden = S.tut !== undefined || joining >= 0 || !!gn || !!bt || !!m || pickRally || !!airAim || lasso; put('bLasso', group.length ? '더 묶기' : '묶기'); put('bDrag', dragMode ? '공격모드 끄기' : '공격모드');
+  $('dock').classList.toggle('bare', !(joining >= 0 || gn || bt || m || airAim || pickRally || dragMode || sending || lasso)); $('bLasso').hidden = S.tut !== undefined && S.tut < BUNDLE || joining >= 0 || !!gn || !!bt || !!m || pickRally || !!airAim || lasso; put('bLasso', group.length ? '더 묶기' : '묶기'); put('bDrag', dragMode ? '공격모드 끄기' : '공격모드');
   $('bDrag').setAttribute('aria-pressed', String(dragMode)); document.querySelectorAll<HTMLElement>('#ratio button').forEach(b => b.setAttribute('aria-pressed', String(!fixed && +b.dataset.q! === ratio)));
 }
 const sign = (n: number) => `${n >= 0 ? '+' : '−'}${Math.abs(Math.round(n))}`;
@@ -799,7 +799,7 @@ function refresh() {
   $('bHire').hidden = !$('bEra').hidden || S.winner >= 0 || !p.alive || gens().length >= genCap(S, 0); put('bHire', '장군 뽑기');
   const cn = S.players.map(q => ({ q, n: 0 })); for (const g of S.regions) if (g.owner >= 0) cn[g.owner].n++;
   cn.sort((a, b) => b.n - a.n); put('rankList', cn.filter(({ q }) => knows(q.id) && (q.alive || !q.id)).map(({ q, n }) => `<li class="${q.id === 0 ? 'me ' : ''}${q.alive ? '' : 'dead'}"><i style="background:${color(q.id)}"></i><span>${esc(q.name)} <small>${q.kind === 'minor' ? '소국' : ERAS[q.era]}</small>${q.id && relation(q.id) ? ` <em class="${allied(S!, 0, q.id) ? '' : 'off'}">${relation(q.id)}</em>` : ''}</span><span>${n}</span></li>`).join('')); const hiddenN = cn.filter(({ q }) => q.alive && !knows(q.id)).length, gone = cn.filter(({ q }) => !q.alive && q.id).length; put('rankTip', S.duel ? '' : `${hiddenN ? `아직 못 만난 나라 ${hiddenN}곳<br>` : ''}${gone ? `멸망한 나라 ${gone}곳<br>` : ''}동맹은 상대 땅을 눌러서 신청해`);
-  panel(); dock(); towns(); letter(); coach(); put('bPause', speed ? '정지' : '계속'); $('bPause').classList.toggle('go', !speed);
+  panel(); dock(); towns(); letter(); tips(); coach(); put('bPause', speed ? '정지' : '계속'); $('bPause').classList.toggle('go', !speed);
 }
 const realm = () => veil(realmAll);
 function realmAll() {
@@ -875,13 +875,13 @@ function begin(d: Saved, home = true) {
 /** 시작 화면으로 */
 function setup() {
   S = null; w = whole; document.body.classList.remove('tut'); $('coach').hidden = true; ended = false; dragMode = false; pick = -1; close(); document.querySelectorAll('dialog').forEach(d => d.close()); document.body.classList.remove('open');
-  $('title').hidden = false; $('start').hidden = true; $('top').hidden = $('rank').hidden = $('mine').hidden = $('zHome').hidden = $('bEra').hidden = $('offer').hidden = $('bHire').hidden = $('dock').hidden = true;
+  $('title').hidden = false; $('start').hidden = true; $('top').hidden = $('rank').hidden = $('mine').hidden = $('zHome').hidden = $('bEra').hidden = $('tip').hidden = $('offer').hidden = $('bHire').hidden = $('dock').hidden = true;
   $('bTut').classList.toggle('go', !learned() && !saved); $('bStart').classList.toggle('go', learned() || !!saved);
   $('bCont').hidden = !saved; if (saved) { const q = saved.s; put('bCont', `이어하기 <small>${esc(q.players[0].name)} · ${clock(q.t)} · ${q.map === 'earth' ? '세계 ' : ''}${q.regions.filter(g => g.owner === 0).length}구역</small>`); }
   $('log').textContent = ''; fit();
 }
 // ── 튜토리얼 ──
-const TUT = 'civ-tutorial'; let shown = -1;
+const TUT = 'civ-tutorial'; let shown = -1, bundled = false;
 const learned = () => { try { return !!localStorage.getItem(TUT); } catch { return false; } };
 const step0 = () => S?.tut === undefined || ended ? undefined : STEPS[S.tut];
 /** 지금 단계에서 가리킬 땅. 없으면 -1 */
@@ -889,11 +889,27 @@ function guide(): number { const id = step0()?.region; return id ? R.findIndex(d
 async function tutorial() { if (!await swap('east')) return; looked = false; shown = -1; begin({ s: newTutorial(tutorialWorld(map)), speed: 1, ended: false }, false); const c = R[S!.players[0].capital]; look(c.x + 3, c.y + 9, small() ? 3.6 : 4.6, W * (small() ? .4 : .5), H * .54, false); looked = false; }
 function coach() {
   let st = step0(); $('coach').hidden = !st; if (!st) return; const of = (id: string) => S!.regions[R.findIndex(d => d.id === id)];
-  if (shown === S!.tut && st.done(S!, of, { attack: dragMode, looked })) { S!.tut!++; st = step0()!; }
-  if (shown !== S!.tut) { shown = S!.tut!; st.enter?.(S!); put('cBody', `<small>튜토리얼 ${shown + 1}/${STEPS.length}</small><b>${st.title}</b><p>${st.text}</p>`); $('cNext').hidden = !st.next; dirty = true; }
+  if (shown === S!.tut && st.done(S!, of, { attack: dragMode, looked, bundled })) { S!.tut!++; st = step0()!; }
+  if (shown !== S!.tut) { shown = S!.tut!; bundled = false; st.enter?.(S!); put('cBody', `<small>튜토리얼 ${shown + 1}/${STEPS.length}</small><b>${st.title}</b><p>${st.text}</p>`); $('cNext').hidden = !st.next; dirty = true; }
   const want = (st.hint ?? []).map(q => document.querySelector<HTMLElement>(q)).find(e => e && e.offsetParent) ?? null;
   document.querySelectorAll('.glow').forEach(e => { if (e !== want) e.classList.remove('glow'); }); if (want && !want.classList.contains('glow')) { want.classList.add('glow'); if ($('panel').contains(want)) want.scrollIntoView({ block: 'center' }); }
 }
+// ── 처음 마주칠 때 한 번만 뜨는 도움말 ──
+const TIPKEY = 'civ-tips'; let tipOn = true, told = new Set<string>(), tip: Tip | null = null, tipAt = 0;
+try { const v = JSON.parse(localStorage.getItem(TIPKEY) ?? 'null'); if (v) { tipOn = v.on !== false; told = new Set(v.told ?? []); } } catch { /* 저장이 막힌 환경 */ }
+const keepTips = () => { try { localStorage.setItem(TIPKEY, JSON.stringify({ on: tipOn, told: [...told] })); } catch { /* 저장이 막힌 환경 */ } };
+function tips() {
+  const now = performance.now(), ok = !!S && S.tut === undefined && !ended && S.winner < 0 && S.players[0].alive && tipOn; if (!ok) { tip = null; $('tip').hidden = true; return; }
+  const look = { w, s: S!, seen: (i: number) => !hid(i), learned: learned() };
+  // 하나를 닫은 뒤 25초는 쉬고, 뭔가 고르거나 끄는 중엔 새로 띄우지 않는다
+  if (!tip && now - tipAt > 25000 && S!.t > 5 && speed && sel < 0 && !aim && !lasso && !trace && !sending && !airAim) { tip = TIPS.find(t => !told.has(t.id) && t.when(look)) ?? null; if (tip) { put('tT', tip.title); put('tP', tip.text); } }
+  $('tip').hidden = !tip || !$('offer').hidden; if (tip) $('tSee').hidden = !tip.at || tip.at(look) < 0;
+}
+function tipDone() { if (tip) { told.add(tip.id); keepTips(); } tip = null; tipAt = performance.now(); $('tip').hidden = true; }
+$('tOk').onclick = tipDone;
+$('tSee').onclick = () => { if (!S || !tip?.at) return; const i = tip.at({ w, s: S, seen: j => !hid(j), learned: learned() }), city = tip.id === 'port'; tipDone(); if (i < 0) return; dragMode = false; close(); if (city) tab = 'city'; select(i); if (city) visit(i); else centre(i, Math.max(K(), near(i))); refresh(); };
+/** 메뉴의 도움말 켜고 끄기. 다시 켜면 처음부터 알려 준다 */
+const tipMenu = () => { const e = $('mTips'); e.innerHTML = `<span>도움말</span><div class="row">${[true, false].map(v => `<button data-tip="${+v}" aria-pressed="${v === tipOn}">${v ? '켜기' : '끄기'}</button>`).join('')}</div><small>${tipOn ? '새로운 걸 처음 만나면 한 번씩 알려 줘' : '안 뜨게 해 뒀어. 다시 켜면 처음부터 알려 줘'}</small>`; e.querySelectorAll<HTMLElement>('[data-tip]').forEach(b => b.onclick = () => { const v = b.dataset.tip === '1'; if (v === tipOn) return; tipOn = v; if (v) { told.clear(); tipAt = 0; } keepTips(); tipMenu(); tips(); }); };
 $('cNext').onclick = () => { looked = true; coach(); };
 /** 시작할 땅을 고르는 화면으로 */
 function choosing() { $('title').hidden = true; $('start').hidden = false; levels(); maps(); pick = -1; $<HTMLButtonElement>('bGo').disabled = true; put('pick', '지도에서 시작할 구역을 눌러줘.' + (saved ? '<br>새로 건국하면 저장된 판은 지워져.' : '')); fit(); }
@@ -927,7 +943,7 @@ $('gHold').onclick = () => { if (S) command(S, 0, selGen, 'hold'); refresh(); };
 $('gens').onpointerdown = e => { const b = (e.target as HTMLElement).closest('button'); pressed = b ? { ...b.dataset } : null; };
 $('gens').onclick = e => { const d = (e.target as HTMLElement).closest('button')?.dataset ?? pressed; pressed = null; if (d?.gen && S) { if (selGen === +d.gen) { close(); refresh(); } else pickGen(+d.gen); } };
 const quals = () => { const e = $('mQual'); e.innerHTML = `<span>화질</span><div class="row">${([['auto', '자동'], ['high', '높음'], ['low', '낮음']] as [Quality, string][]).map(([q, n]) => `<button data-q2="${q}" aria-pressed="${q === quality}">${n}</button>`).join('')}</div><small>${quality === 'auto' ? `버벅이면 알아서 낮춰${low ? '. 지금은 낮춘 상태야' : ''}` : quality === 'high' ? '항상 가장 선명하게' : '항상 가장 가볍게. 렉이 있으면 이걸로'}</small>`; e.querySelectorAll<HTMLElement>('[data-q2]').forEach(b => b.onclick = () => { quality = b.dataset.q2 as Quality; gap = 16; setLow(quality === 'low' ? 2 : 0); try { localStorage.setItem(QUAL, quality); } catch { /* 저장이 막힌 환경 */ } quals(); }); };
-$('bMenu').onclick = () => { levels(); quals(); $('mSure').hidden = true; modal('menu').showModal(); };
+$('bMenu').onclick = () => { levels(); quals(); tipMenu(); $('mSure').hidden = true; modal('menu').showModal(); };
 $('mGo').onclick = () => modal('menu').close(); $('mHelp').onclick = () => modal('help').showModal();
 $('mQuitT').onclick = () => leave(false);
 $('mSave').onclick = () => leave(true);
