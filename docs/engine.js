@@ -191,9 +191,9 @@ export class World {
         return d;
     }
     /** 자기 땅만 지나서 목적지까지 가는 가장 빠른 길. 목적지는 남의 땅이어도 된다. */
-    route(s, owner, from, to) {
-        if (from === to)
-            return null;
+    route(s, owner, from, to) { return from === to ? null : this.routes(s, owner, from, to)(to); }
+    /** 한 곳에서 갈 수 있는 모든 길을 한 번에 찾아 둔다. stop을 주면 거기까지만 찾는다 */
+    routes(s, owner, from, stop = -1) {
         const n = this.adj.length, dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
         dist[from] = 0;
         for (;;) {
@@ -201,9 +201,7 @@ export class World {
             for (let k = 0; k < n; k++)
                 if (!done[k] && dist[k] < Infinity && (i < 0 || dist[k] < dist[i]))
                     i = k;
-            if (i < 0)
-                return null;
-            if (i === to)
+            if (i < 0 || i === stop)
                 break;
             done[i] = true;
             if (i !== from && s.regions[i].owner !== owner && !allied(s, owner, s.regions[i].owner))
@@ -224,10 +222,9 @@ export class World {
                     }
                 }
         }
-        const path = [to];
-        while (path[0] !== from)
-            path.unshift(prev[path[0]]);
-        return path;
+        return to => { if (to === from || prev[to] < 0)
+            return null; const path = [to]; while (path[0] !== from)
+            path.unshift(prev[path[0]]); return path; };
     }
     routeTime(path) { let t = 0; for (let i = 1; i < path.length; i++)
         t += this.legTime(path[i - 1], path[i]); return t; }

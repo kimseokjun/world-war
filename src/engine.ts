@@ -174,22 +174,21 @@ export class World {
     return d;
   }
   /** 자기 땅만 지나서 목적지까지 가는 가장 빠른 길. 목적지는 남의 땅이어도 된다. */
-  route(s: State, owner: number, from: number, to: number): number[] | null {
-    if (from === to) return null;
+  route(s: State, owner: number, from: number, to: number): number[] | null { return from === to ? null : this.routes(s, owner, from, to)(to); }
+  /** 한 곳에서 갈 수 있는 모든 길을 한 번에 찾아 둔다. stop을 주면 거기까지만 찾는다 */
+  routes(s: State, owner: number, from: number, stop = -1): (to: number) => number[] | null {
     const n = this.adj.length, dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
     dist[from] = 0;
     for (;;) {
       let i = -1;
       for (let k = 0; k < n; k++) if (!done[k] && dist[k] < Infinity && (i < 0 || dist[k] < dist[i])) i = k;
-      if (i < 0) return null;
-      if (i === to) break;
+      if (i < 0 || i === stop) break;
       done[i] = true;
       if (i !== from && s.regions[i].owner !== owner && !allied(s, owner, s.regions[i].owner)) continue;
       for (const e of this.adj[i]) { const d = dist[i] + this.legTime(i, e.to); if (d < dist[e.to]) { dist[e.to] = d; prev[e.to] = i; } }
       if (s.regions[i].b.port && s.regions[i].owner === owner) for (const t of this.harbour(s, i)) { const d = dist[i] + this.legTime(i, t); if (d < dist[t]) { dist[t] = d; prev[t] = i; } }
     }
-    const path = [to]; while (path[0] !== from) path.unshift(prev[path[0]]);
-    return path;
+    return to => { if (to === from || prev[to] < 0) return null; const path = [to]; while (path[0] !== from) path.unshift(prev[path[0]]); return path; };
   }
   routeTime(path: number[]): number { let t = 0; for (let i = 1; i < path.length; i++) t += this.legTime(path[i - 1], path[i]); return t; }
 }
