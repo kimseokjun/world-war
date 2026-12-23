@@ -1,0 +1,15 @@
+{
+  "name": "world-war",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "http-server docs -c-1",
+    "sim": "node tools/sim.mjs 40",
+    "winrate": "node tools/winrate.mjs 1 1 40"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1",
+    "typescript": "^5.6.0"
+  }
+}
