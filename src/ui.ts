@@ -989,11 +989,18 @@ const MYID = 'civ-id', MYNAME = 'civ-name', ROOM = 'civ-room';
 const stash = (k: string, v?: string) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* 저장이 막힌 환경 */ } return v ?? null; };
 /** 끊겼다 돌아와도 같은 자리에 앉게 기기마다 하나씩 갖는 번호 */
 const myId = (() => { let v = new URLSearchParams(location.search).get('as') ?? stash(MYID); if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(9)), x => x.toString(36).padStart(2, '0')).join(''); stash(MYID, v); } return v; })();
+const SITE_URL = 'https://kimseokjun.github.io/world-war/';
 const lobbying = () => !!net && net.phase === 'lobby' && !$('lobby').hidden;
 let joiningRoom = false;
 /** 멀티 첫 화면: 방 만들기나 코드 입력 */
 function hall(msg = '') {
-  $('title').hidden = true; $('start').hidden = true; $('lobby').hidden = false; pick = -1; fit(); const code = new URLSearchParams(location.search).get('room') ?? stash(ROOM) ?? '';
+  $('title').hidden = true; $('start').hidden = true; $('lobby').hidden = false; pick = -1; fit();
+  // 클로드 안에서 연 화면은 바깥 서버에 붙을 수 없어서 되는 주소로 안내한다
+  if (!/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname)) {
+    $('lobby').innerHTML = `<h2>멀티플레이</h2><p>이 화면에서는 멀티 서버에 접속할 수 없어. 아래 주소로 열면 방을 만들 수 있어.</p><a class="go wide" id="nWeb" href="${SITE_URL}" target="_blank" rel="noopener">웹에서 열기</a><p class="note">안 열리면 이 주소를 브라우저에 넣어 줘<br><b style="user-select:all;-webkit-user-select:all;word-break:break-all">${SITE_URL}</b></p><button id="nBack" class="wide">처음으로</button>`;
+    $('nBack').onclick = setup; return;
+  }
+  const code = new URLSearchParams(location.search).get('room') ?? stash(ROOM) ?? '';
   $('lobby').innerHTML = `<h2>멀티플레이</h2><label for="nNm">나라 이름</label><input id="nNm" maxlength="10" autocomplete="off" value="${esc(stash(MYNAME) ?? '새벽국')}"><button id="nMake" class="go wide">방 만들기</button><div class="or">또는</div><label for="nCode">방 코드</label><div class="row join"><input id="nCode" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4자리" value="${esc(code.replace(/\D/g, '').slice(0, 4))}"><button id="nJoin">입장</button></div><p class="note" id="nMsg" aria-live="polite">${esc(msg)}</p><button id="nBack" class="wide">처음으로</button>`;
   $('nMake').onclick = () => enter(null); $('nJoin').onclick = () => { const c = $<HTMLInputElement>('nCode').value.trim(); if (/^\d{4}$/.test(c)) enter(c); else put('nMsg', '숫자 4자리를 입력해 줘'); }; $('nBack').onclick = setup; $('nCode').onkeydown = e => { if (e.key === 'Enter') $('nJoin').click(); };
 }
