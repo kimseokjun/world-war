@@ -1034,6 +1034,18 @@ function runMuster(w, s, p, t, sec) {
         g.troops += n;
         g.fresh += n;
     }
+    if (pl.rallyFront !== undefined && pl.rallyFront >= 0 && (!s.players[pl.rallyFront]?.alive || friend(s, p, pl.rallyFront)))
+        pl.rallyFront = undefined;
+    if (pl.rallyFront !== undefined && s.regions.some((g, i) => g.owner === p && g.fresh >= RULES.gather && !battleAt(s, i))) {
+        const F = fronts(w, s, p), f = F.list.find(x => x.who === pl.rallyFront); // 맞닿은 땅이 잠깐 없으면 그 자리에서 기다린다
+        if (f) {
+            const have = manned(s, p, f);
+            s.regions.forEach((g, i) => { if (g.owner !== p || g.hold < 1 || g.fresh < RULES.gather || battleAt(s, i) || F.of.get(i) === f)
+                return; const n = Math.floor(Math.min(g.fresh, g.troops)); if (n < 1)
+                return; const to = needy(w, s, p, i, n, f, F.threat, have); if (to >= 0 && send(w, s, p, i, to, n))
+                g.fresh = 0; });
+        }
+    }
     // 일정 인원이 모이면 집결지로 보낸다. 싸우는 땅의 병력은 그 자리를 지킨다
     if (pl.rally >= 0) {
         const kept = posts(w, s, p);
@@ -1083,6 +1095,51 @@ export function fronts(w, s, p) {
                 f.foe += s.regions[i].troops;
     return { list: [...by.values()].sort((a, b) => +(b.who >= 0) - +(a.who >= 0) || b.foe - a.foe), of, threat };
 }
+/** 전선에서 병력이 가장 아쉽고 가까운 땅. 고를 때마다 have에 더해서 한 땅에 몰리지 않게 한다 */
+function needy(w, s, p, from, n, f, threat, have) {
+    const go = w.routes(s, p, from);
+    let best = -1, top = -Infinity;
+    for (const l of f.lands) {
+        const path = l === from ? null : go(l);
+        if (!path || path.slice(1).some(i => s.regions[i].owner !== p))
+            continue;
+        const v = (f.who < 0 ? 0 : (threat.get(l) ?? 0) + 200 - have.get(l)) - travelTime(w, s, p, path) * 8;
+        if (v > top) {
+            top = v;
+            best = l;
+        }
+    }
+    if (best >= 0)
+        have.set(best, have.get(best) + n);
+    return best;
+}
+const manned = (s, p, f) => new Map(f.lands.map(l => [l, s.regions[l].troops + s.marches.reduce((q, m) => q + (m.owner === p && m.to === l && !m.back ? m.troops : 0), 0)]));
+/** 후방 병력을 한 번 전선으로 보낸다. 누를 때만 움직인다. 보낸 인원을 돌려준다 */
+export function gatherFront(w, s, p, who, share) {
+    const F = fronts(w, s, p), f = F.list.find(x => x.who === who);
+    if (!f || s.winner >= 0 || !(share > 0))
+        return 0;
+    const have = manned(s, p, f);
+    let sent = 0;
+    const from = s.regions.map((_, i) => i).filter(i => { const g = s.regions[i]; return g.owner === p && g.hold >= 1 && !F.of.has(i) && !battleAt(s, i) && g.troops >= 1; }).sort((a, b) => s.regions[b].troops - s.regions[a].troops || a - b);
+    for (const i of from) {
+        const n = Math.floor(s.regions[i].troops * Math.min(1, share));
+        if (n < 1)
+            continue;
+        const parts = Math.max(1, Math.min(3, f.lands.length, Math.floor(n / 150))), go = new Map(); // 큰 군단은 여러 땅으로 나눠 간다
+        for (let k = 0; k < parts; k++) {
+            const c = Math.floor(n * (k + 1) / parts) - Math.floor(n * k / parts), to = needy(w, s, p, i, c, f, F.threat, have);
+            if (to >= 0)
+                go.set(to, (go.get(to) ?? 0) + c);
+        }
+        for (const [to, c] of go)
+            sent += send(w, s, p, i, to, c)?.troops ?? 0;
+    }
+    return sent;
+}
+/** 새 병력이 모일 곳을 전선으로 정한다. who가 없으면 푼다 */
+export function setRallyFront(s, p, who) { const q = s.players[p]; q.rallyFront = who; if (who !== undefined)
+    q.rally = -1; }
 /** 지금 상태 기준 예상. 도착 전에 상대 병력이 바뀌면 달라진다. */
 export function forecast(w, s, path, n) { return forecastGroup(w, s, [{ path, n }]); }
 export function forecastGroup(w, s, parts) {

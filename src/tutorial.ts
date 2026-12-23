@@ -53,7 +53,7 @@ const harbour = ({ w, s, me }: TipLook) => s.t < 150 || s.regions.some(g => g.ow
 export const TIPS: Tip[] = [
   { id: 'meet', title: '다른 나라를 만났어', text: '상대 땅을 누르면 <b>동맹 신청</b>을 할 수 있어. 받아줄지는 그 나라 마음이고, 동맹은 2개국까지야.', when: l => newcomer(l) >= 0, at: newcomer },
   { id: 'bundle', title: '군단 묶어 보내기', text: '<b>묶기</b>를 누르고 군단들을 빙 두르면 한 번에 보낼 수 있어. 컴퓨터에선 Shift를 누른 채 끌어도 돼.', when: l => !l.learned && armies(l) >= 3 },
-  { id: 'front', title: '군대 목록 보는 법', text: '<b>내 군대</b>는 맞닿은 나라별로 묶여 있어. 누르면 그쪽 전선으로 가. 새 병력을 한곳에 모으려면 내 땅을 눌러 <b>집결지</b>로 정해.', when: l => armies(l) >= 5 },
+  { id: 'front', title: '군대 목록 보는 법', text: '<b>내 군대</b>는 맞닿은 나라별로 묶여 있어. 누르면 그쪽 전선으로 가고, <b>후방 병력 보내기</b>와 <b>새 병력 모으기</b> 버튼이 나와. 누를 때만 움직여.', when: l => armies(l) >= 5 },
   { id: 'area', title: '한 곳만 더 먹으면 지역 보너스', text: '한 지역을 다 차지하면 병력이 더 나와. 남은 땅을 누르면 그 지역이 노란 테두리로 보여.', when: l => almost(l) >= 0, at: almost },
   { id: 'port', title: '항구를 지을 수 있어', text: '바닷가 도시에 <b>항구</b>를 지으면 배로 먼 해안까지 군단을 보낼 수 있어. 안개 속 해안도 보여.', when: l => harbour(l) >= 0, at: harbour },
   { id: 'policy', title: '정책을 고를 수 있어', text: '지식이 모이면 <b>정책</b> 카드 3장 중 하나를 골라. 이번 판 내내 가고, 고를수록 비싸져. 지식은 시대 발전에도 쓰니까 순서는 네가 정해.', when: l => !!l.s.players[l.me].cards?.length && l.s.players[l.me].stock.sci >= policyCost(l.s, l.me) },
