@@ -1,0 +1,1007 @@
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, build, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD } from './engine.js';
+import { View } from './view.js';
+import { runAI } from './ai.js';
+import { unpack } from './online.js';
+import { ask, sign, signed, reachable, WEB } from './net.js';
+const $ = (id) => document.getElementById(id);
+const cv = $('map'), g = cv.getContext('2d'), KEY = 'hex-east-3';
+const COL = ['#e8432b', '#3b78e0', '#e6b422', '#8a57c9', '#23a07a', '#e07fb0', '#4a5568', '#d9772b', '#5cb7d6', '#93a81e', '#a8593a', '#c0398a', '#6b7fd1', '#2f7d3b', '#b08968', '#7a8a99'];
+const SHAPE = ['평지', '언덕', '높은 산', '숲', '사막'];
+let w, S = null, W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, z: .3 }, level = 1, pickAt = -1, running = false, sel = -1, selArmy = -1, ratio = 1, draw = null, mode2 = 0, menu = false, lastHit = new Map(), last = 0, seen = new Set(), met = new Set(), evAt = 0, lostN = 0, lostAt = -1, lostT = 0, view, coach = 0, dirty = true;
+const num = (n) => Math.floor(n).toLocaleString('ko-KR'), esc = (t) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]), clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const small = () => W < 760, R0 = () => w.d.size / Math.sqrt(3);
+/** 칸 i의 화면 위치. up은 땅에서 띄울 높이(km) */
+const pt = (i, up = 0) => view.pt(w.x[i], w.y[i], view.hgt[i] + up);
+function put(id, h) { const e = $(id); if (e.dataset.h !== h) {
+    e.dataset.h = h;
+    e.innerHTML = h;
+} }
+function say(t, c = '') { const d = document.createElement('p'); d.textContent = t; d.className = c; $('log').append(d); while ($('log').children.length > 3)
+    $('log').firstChild.remove(); setTimeout(() => d.remove(), 4200); }
+function mix(a, b, t) { const p = (h) => h[0] === '#' ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) : h.match(/\d+/g).map(Number), x = p(a), y = p(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join()})`; }
+const memo = new Map(), paint = (k, f) => { let v = memo.get(k); if (!v)
+    memo.set(k, v = f()); return v; };
+/* ---------- 지도 그리기 ---------- */
+let marks = { path: [], sel: -1, near: [] };
+function render(now) {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const r = R0() * cam.z, fog = !!S, path = draw ?? way;
+    const tip = draw ? draw[draw.length - 1] : -1;
+    marks = { path: path && path.length > 1 ? path : [], sel: S ? sel : pickAt, near: S && tip >= 0 ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
+    view.draw(S, cam, fog, seen, marks, now / 1000);
+    const on = (x, y) => x > -60 && x < W + 60 && y > -60 && y < H + 60;
+    g.strokeStyle = '#fff8';
+    g.lineWidth = Math.max(1.5, r * .05);
+    g.setLineDash([Math.max(4, r * .2), Math.max(4, r * .2)]);
+    for (const [a, b] of w.d.sea)
+        if (!fog || seen.has(a) || seen.has(b)) {
+            g.beginPath();
+            g.moveTo(...pt(a));
+            g.lineTo(...pt(b));
+            g.stroke();
+        }
+    g.setLineDash([]);
+    const font = (n, b = 700) => g.font = `${b} ${n}px "IBM Plex Sans KR",sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const box = [], fit = (x, y, a, b) => { if (box.some(q => Math.abs(q[0] - x) < (q[2] + a) / 2 && Math.abs(q[1] - y) < (q[3] + b) / 2))
+        return false; box.push([x, y, a, b]); return true; };
+    if (S) {
+        for (const a of S.armies)
+            if (a.o === 0)
+                line(a.path.slice(a.i), a.id === selArmy ? '#ffd23f' : '#ffffffcc', r, a);
+        if (path && path.length > 1)
+            line(path, '#f4ffd8', r);
+        works(r, on, now);
+        for (const p of S.players)
+            if (p.alive && p.capital >= 0 && seen.has(p.capital)) {
+                const [x, y] = pt(p.capital, 16 * Math.min(1.7, Math.max(1, 1.15 / cam.z)));
+                if (on(x, y))
+                    star(x, y - 9, Math.max(7, Math.min(13, r * .2)));
+            }
+        for (const a of S.armies) {
+            if (a.o !== 0 && !seen.has(here(a)))
+                continue;
+            const [x, y] = spot(a);
+            if (!on(x, y))
+                continue;
+            token(a, x, y, r, now);
+            const q = Math.max(26, Math.min(48, r * .6));
+            box.push([x, y, q, q * .7]);
+        }
+        const by = S.owner.map((_, i) => i).filter(i => S.troops[i] >= 1 && seen.has(i)).sort((a, b) => +(S.owner[b] >= 0) - +(S.owner[a] >= 0) || S.troops[b] - S.troops[a]);
+        for (const i of by) {
+            const n = S.troops[i], own = S.owner[i] >= 0;
+            if (!own && r < 20 || own && n < 10 && r < 20 && i !== sel)
+                continue;
+            const cap = own && S.players[S.owner[i]].capital === i, [x, y] = pt(i, 0), Y = y + (own ? r * (cap ? .7 : .5) : r * .3);
+            if (!on(x, Y))
+                continue;
+            const f = own ? Math.max(12, Math.min(19, r * .34)) : Math.max(11, Math.min(17, r * .28));
+            font(f, own ? 700 : 600);
+            const t = num(n), a = g.measureText(t).width + (own ? 14 : 4);
+            if (!fit(x, Y, a, f + 6) && i !== sel)
+                continue;
+            if (own) {
+                pill(x, Y, a, f + 7, S.owner[i] === 0 ? '#a11f0d' : paint('p' + S.owner[i], () => mix(COL[S.owner[i]], '#000000', .45)), i === sel);
+                g.fillStyle = '#fff';
+                g.fillText(t, x, Y + 1);
+            }
+            else {
+                g.lineWidth = 3;
+                g.lineJoin = 'round';
+                g.strokeStyle = '#1d2a1acc';
+                g.strokeText(t, x, Y);
+                g.fillStyle = '#fff6d8';
+                g.fillText(t, x, Y);
+            }
+        }
+    }
+    if (r > 11)
+        for (let i = 0; i < w.n; i++)
+            if (w.city[i]) {
+                const [x, y] = pt(i), Y = y - r * .74;
+                if (!on(x, Y))
+                    continue;
+                const known = !fog || seen.has(i), f = Math.max(12, Math.min(20, r * .27));
+                font(f, 600);
+                const a = g.measureText(w.name[i]).width;
+                if (!fit(x, Y, a + 6, f + 2))
+                    continue;
+                g.lineWidth = 3.5;
+                g.lineJoin = 'round';
+                g.strokeStyle = known ? '#0e2016cc' : '#e9d9b0cc';
+                g.strokeText(w.name[i], x, Y);
+                g.fillStyle = known ? '#fff' : '#5b4527';
+                g.fillText(w.name[i], x, Y);
+            }
+}
+function tri(a, b, c, d, e, f) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.lineTo(e, f); g.fill(); }
+function pill(x, y, a, b, c, on = false) { g.beginPath(); g.roundRect(x - a / 2, y - b / 2, a, b, 6); g.fillStyle = c; g.fill(); g.lineWidth = on ? 2.5 : 1.5; g.strokeStyle = on ? '#ffd23f' : '#fff'; g.stroke(); }
+function star(x, y, r) { g.beginPath(); for (let k = 0; k < 10; k++) {
+    const a = Math.PI / 5 * k, q = k % 2 ? r * .45 : r;
+    g.lineTo(x + q * Math.sin(a), y - q * Math.cos(a));
+} g.closePath(); g.fillStyle = '#ffd23f'; g.strokeStyle = '#10262b'; g.lineWidth = 1.5; g.fill(); g.stroke(); }
+/** 짓는 중, 금 간 성벽, 수비탑의 화살 */
+function works(r, on, now) {
+    if (!S || cam.z < .26)
+        return;
+    const bar = (i, k, c) => { const [x, y] = pt(i, 14), a = Math.max(22, r * .9); if (!on(x, y))
+        return; g.fillStyle = '#10262bcc'; g.fillRect(x - a / 2 - 1, y - 4, a + 2, 7); g.fillStyle = c; g.fillRect(x - a / 2, y - 3, a * Math.max(0, Math.min(1, k)), 5); };
+    for (const i of seen)
+        if (S.bld[i] && S.ready[i] > S.t)
+            bar(i, 1 - (S.ready[i] - S.t) / RULES.time[S.bld[i]], '#ffd23f');
+    for (const k in S.worn)
+        if (seen.has(+k))
+            bar(+k, S.worn[k] / RULES.wallHp, '#ff7a5c');
+    for (const q of net?.view.orders ?? [])
+        if (q.k === 'build') {
+            const [x, y] = pt(q.c, 10);
+            if (!on(x, y))
+                continue;
+            g.font = '700 13px "IBM Plex Sans KR",sans-serif';
+            const t = `${BUILD[q.b]} 예약`;
+            pill(x, y, g.measureText(t).width + 12, 20, '#10262bcc');
+            g.fillStyle = '#ffe9b0';
+            g.fillText(t, x, y + 1);
+        }
+    g.lineCap = 'round';
+    for (const [c, id] of S.shots) {
+        const a = S.armies.find(q => q.id === id);
+        if (!a || !seen.has(c) && !seen.has(here(a)))
+            continue;
+        const [x0, y0] = pt(c, 24), [x1, y1] = spot(a), up = Math.min(60, Math.hypot(x1 - x0, y1 - y0) * .3) + 8, at = (k) => [x0 + (x1 - x0) * k, y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * up];
+        for (let j = 0; j < 3; j++) {
+            const k = (now / 700 + j / 3 + c * .13) % 1, [x, y] = at(k), [u, v] = at(Math.max(0, k - .1));
+            g.strokeStyle = '#2a1c10';
+            g.lineWidth = 3.5;
+            g.beginPath();
+            g.moveTo(u, v);
+            g.lineTo(x, y);
+            g.stroke();
+            g.strokeStyle = '#ffe9b0';
+            g.lineWidth = 1.6;
+            g.stroke();
+        }
+    }
+}
+function spot(a) { const c = here(a), n = a.path[a.i + 1] ?? c, p = Math.min(1, a.p), x = w.x[c] + (w.x[n] - w.x[c]) * p, y = w.y[c] + (w.y[n] - w.y[c]) * p, [X, Y] = view.pt(x, y, view.high(x, y)); return [X, Y + Math.min(26, R0() * cam.z * .42)]; }
+function line(p, c, r, a) { if (p.length < 2)
+    return; g.strokeStyle = c; g.lineWidth = Math.max(2.5, Math.min(6, r * .1)); g.lineCap = g.lineJoin = 'round'; g.setLineDash([1, Math.max(7, Math.min(16, r * .24))]); g.beginPath(); p.forEach((i, k) => { if (k || !a)
+    g.lineTo(...pt(i));
+else
+    g.moveTo(...spot(a)); }); g.stroke(); g.setLineDash([]); const e = p[p.length - 1], q = p[p.length - 2], [X, Y] = pt(e), [X0, Y0] = pt(q), d = Math.atan2(Y - Y0, X - X0), s = Math.max(7, Math.min(16, r * .26)); g.fillStyle = c; tri(X + Math.cos(d) * s, Y + Math.sin(d) * s, X + Math.cos(d + 2.4) * s, Y + Math.sin(d + 2.4) * s, X + Math.cos(d - 2.4) * s, Y + Math.sin(d - 2.4) * s); }
+function token(a, x, y, r, now) {
+    const f = Math.max(12, Math.min(19, r * .34));
+    g.font = `700 ${f}px "IBM Plex Sans KR",sans-serif`;
+    const t = num(a.n), b = g.measureText(t).width + 16;
+    if (a.fight) {
+        const k = 1 + Math.sin(now / 90) * .12;
+        g.beginPath();
+        g.arc(x, y, (b / 2 + 6) * k, 0, 7);
+        g.fillStyle = '#ffd23f66';
+        g.fill();
+        g.strokeStyle = '#b3261e';
+        g.lineWidth = 2;
+        g.stroke();
+    }
+    g.beginPath();
+    g.roundRect(x - b / 2, y - f * .75, b, f * 1.5, f * .75);
+    g.fillStyle = COL[a.o];
+    g.fill();
+    g.lineWidth = a.id === selArmy ? 3 : 2;
+    g.strokeStyle = a.id === selArmy ? '#ffd23f' : '#10262b';
+    g.stroke();
+    g.fillStyle = '#fff';
+    g.strokeStyle = '#10262b90';
+    g.lineWidth = 2.5;
+    g.strokeText(t, x, y + 1);
+    g.fillText(t, x, y + 1);
+}
+function look() { if (!S)
+    return; const f = []; S.owner.forEach((o, i) => { if (o === 0)
+    f.push(i); }); for (const a of S.armies)
+    if (a.o === 0)
+        f.push(here(a)); for (const [a, b] of w.d.sea) {
+    if (S.owner[a] === 0)
+        f.push(b);
+    if (S.owner[b] === 0)
+        f.push(a);
+} seen = view.look(f, 5); view.stale(); for (const i of seen)
+    if (S.owner[i] > 0)
+        met.add(S.owner[i]); }
+/* ---------- 온라인 ---------- */
+let net = null, room = null, busy = false, touched = 0, late = false;
+const asked = new Set();
+/** 게임 시간 t초를 실제 시간 글로 */
+const wait = (t) => { const v = net ? t * net.speed : t; return v < 90 ? `${Math.ceil(v)}초` : v < 5400 ? `${Math.round(v / 60)}분` : v < 172800 ? `${(v / 3600).toFixed(v < 36000 ? 1 : 0).replace('.0', '')}시간` : `${(v / 86400).toFixed(1).replace('.0', '')}일`; };
+const jail = () => S.players[0];
+/** 서버가 준 상태로 바꾼다 */
+function take(r, first = false) {
+    if (!r.ok || !r.view || !r.g) {
+        if (r.why)
+            say(r.why, 'b');
+        if (!signed() || r.why?.includes('들어가 있지 않은'))
+            out();
+        return;
+    }
+    if (net && net.g === r.g && r.now < net.now)
+        return;
+    const v = r.view, had = net?.g === r.g ? net.news : r.seen, on = selArmy;
+    S = unpack(w, v);
+    net = { g: r.g, speed: r.speed, code: r.code, now: r.now, got: performance.now(), news: Math.max(had, ...v.news.map(n => n.t)), view: v };
+    met = new Set(v.players.filter(p => p.known && p.id).map(p => p.id));
+    if (!S.armies.some(a => a.id === on))
+        selArmy = -1;
+    const fresh = v.news.filter(n => n.t > had);
+    if (r.why)
+        say(r.why, 'b');
+    if (first) {
+        const away = (v.t - r.seen) * net.speed;
+        if (fresh.length && away > 600) {
+            put('awayB', `<p class="note">${wait(v.t - r.seen)} 동안 있었던 일이야</p><ul>${fresh.slice(-20).reverse().map(n => `<li>${tale(n)} <small>${wait(v.t - n.t)} 전</small></li>`).join('')}</ul>`);
+            $('away').showModal();
+        }
+    }
+    else
+        for (const n of fresh.slice(-3))
+            say(tale(n), 'hit lost crack fall fail stay'.includes(n.k) ? 'b' : 'g');
+    if (!first && fresh.some(n => 'hit lost crack fall'.includes(n.k)))
+        ring(tale(fresh.find(n => 'hit lost crack fall'.includes(n.k))));
+    look();
+    dirty = true;
+    if (v.winner >= 0) {
+        S.winner = v.winner;
+        over();
+    }
+    else if (!v.players[0].alive)
+        over();
+    board();
+}
+function tale(n) { const at = n.at >= 0 ? w.place(n.at) : '', who = esc(n.who || '모르는 나라'); return { hit: `${who}, ${at} 공격 중!`, lost: `${who}에게 ${at}${n.n > 1 ? ` 등 ${n.n}칸을` : ' 땅을'} 뺏겼어`, gain: `${who}의 땅 ${n.n}칸을 뺏었어`, crack: `${at} 성벽이 무너졌어!`, break: '적의 성벽을 부쉈어', fall: `수도 ${at}를 ${who}에게 뺏겼어!`, took: `${who}의 수도를 차지했어!`, cap: `새 수도는 ${at}`, dead: `${who}, 멸망`, win: `${who}의 승리로 끝났어`, built: `예약한 ${BUILD[n.b ?? 0]}, ${at}에 짓기 시작했어`, sent: `예약한 부대가 떠났어 (${at})`, stay: `예약한 부대가 못 떠났어 (${at})`, fail: `${at}에 예약한 ${BUILD[n.b ?? 0]}, 지을 수 없게 됐어` }[n.k] ?? ''; }
+/** 다른 창을 보고 있을 때 알린다 */
+function ring(t) { if (!document.hidden)
+    return; document.title = '⚔ ' + t; try {
+    if (Notification.permission === 'granted')
+        new Notification('육각형 쟁탈전', { body: t });
+}
+catch { /* 알림을 못 띄우는 기기 */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) {
+    document.title = '육각형 쟁탈전';
+    if (net)
+        pull();
+} });
+async function pull(first = false, g = net?.g) { if (busy || !g)
+    return; busy = true; const r = await ask('view', { g }); busy = false; if (first || net?.g === g)
+    take(r, first); }
+async function order(cmd) { if (!net)
+    return; touched = performance.now(); const g = net.g, r = await ask('do', { g, cmd }); if (net?.g === g)
+    take(r); }
+/** 얼마나 자주 새로 받을까(ms). 만지는 중이면 자주, 가려져 있으면 드물게 */
+const often = () => { const k = net.speed < 100 ? 4 : 1; return document.hidden ? 240000 / k : performance.now() - touched < 120000 ? 20000 / k : 60000 / k; };
+/** 다음 소식이 오기 전까지 부대를 제 속도로 움직여 보여준다 */
+function glide(dt) { if (!S || !net)
+    return; const d = dt / net.speed; S.t += d; for (const a of S.armies) {
+    const c = here(a), to = a.path[a.i + 1];
+    if (a.fight || a.held || to === undefined)
+        continue;
+    const o = S.owner[to], q = a.p + d / (RULES.pace * w.cost(c, to) * (o === a.o ? RULES.own : o >= 0 ? RULES.foe : 1));
+    a.p = o === a.o || o < 0 && S.troops[to] < 1 ? Math.min(.99, q) : Math.min(Math.max(a.p, .45), q);
+} }
+function out() { net = null; room = null; document.body.classList.remove('live'); title(); lobbyView(); }
+/** 온라인 첫 화면: 로그인, 판 목록, 대기실 */
+async function lobbyView(r) {
+    document.body.classList.add('net');
+    if (!reachable) {
+        put('netB', `<p>온라인은 웹 주소에서만 돼.</p><a class="btn go" href="${WEB}" target="_blank" rel="noopener">웹에서 열기</a>`);
+        return;
+    }
+    if (!signed()) {
+        room = null;
+        put('netB', '<p class="note">이 게임 전용 이름과 비밀번호야. 다른 곳에서 쓰는 비밀번호는 넣지 마.</p><form id="lf"><input id="ln" placeholder="이름 (2~10글자)" autocomplete="username" maxlength="10"><input id="lp" type="password" placeholder="비밀번호 (6글자 이상)" autocomplete="current-password" maxlength="60"><div class="row"><button class="go" data-a="login">로그인</button><button type="button" data-a="join">처음이야, 가입</button></div></form>');
+        return;
+    }
+    if (r?.code && !r.on)
+        room = r;
+    if (room) {
+        const p = room.people, me = p.find(x => x.me);
+        pickAt = me.c;
+        dirty = true;
+        put('netB', `<p>초대 코드 <b class="code">${room.code}</b></p><p class="note">${room.speed > 100 ? '1~2주 판' : '하루 판'} · 사람 ${p.length}명, 나머지는 AI가 채워서 12나라야</p><ul class="who">${p.map(x => `<li><b>${esc(x.name)}</b><span>${x.c >= 0 ? w.place(x.c) : '시작 땅 고르는 중'}</span></li>`).join('')}</ul><p>${me.c < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 안 고르면 아무 데나 잡아 줘' : '다른 땅을 누르면 바꿀 수 있어'}</p><div class="row">${room.mine ? '<button class="go" data-a="start">시작하기</button>' : '<span class="note">방장이 시작하면 자동으로 들어가</span>'}<button data-a="quit">${room.mine ? '방 없애기' : '나가기'}</button></div>`);
+        return;
+    }
+    const l = await ask('list');
+    if (!l.ok) {
+        if (!signed()) {
+            lobbyView();
+            return;
+        }
+        put('netB', `<p>${esc(l.why ?? '')}</p><button data-a="again">다시 해보기</button>`);
+        return;
+    }
+    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => `<li><span>${g.speed > 100 ? '1~2주 판' : '하루 판'} · ${g.people}명 · ${g.status === 'open' ? '대기 중' : g.status === 'on' ? '진행 중' : '끝남'}</span><button data-a="open" data-g="${g.id}" data-s="${g.status}">들어가기</button></li>`).join('')}</ul>` : '<p class="note">아직 들어간 판이 없어</p>'}<div class="row"><button class="go" data-a="make" data-v="150">1~2주 판 만들기</button><button data-a="make" data-v="15">하루 판 만들기</button></div><form id="cf" class="row"><input id="cc" placeholder="초대 코드" maxlength="6" autocapitalize="characters"><button data-a="enter">참가</button></form><button class="wide" data-a="logout">로그아웃</button>`);
+}
+$('net').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]');
+    if (!b)
+        return;
+    e.preventDefault();
+    if (busy)
+        return;
+    const a = b.dataset.a, val = (i) => $(i).value;
+    if (a === 'close') {
+        document.body.classList.remove('net');
+        room = null;
+        pickAt = -1;
+        dirty = true;
+        return;
+    }
+    if (a === 'again') {
+        lobbyView();
+        return;
+    }
+    busy = true;
+    b.setAttribute('disabled', '');
+    const r = a === 'login' || a === 'join' ? await ask(a, { name: val('ln'), pw: val('lp') }) : a === 'make' ? await ask('make', { speed: +b.dataset.v }) : a === 'enter' ? await ask('enter', { code: val('cc') }) : a === 'open' ? b.dataset.s === 'open' ? await ask('lobby', { g: +b.dataset.g }) : { ok: true, g: +b.dataset.g, on: true } : a === 'start' || a === 'quit' ? await ask(a, { g: room.g }) : await ask(a);
+    busy = false;
+    b.removeAttribute('disabled');
+    if (!r.ok) {
+        say(r.why, 'b');
+        if (!signed())
+            lobbyView();
+        return;
+    }
+    if (r.key)
+        sign(r.key);
+    if (a === 'logout')
+        sign('');
+    if (a === 'quit')
+        room = null;
+    if (r.on && r.g) {
+        join(r.g);
+        return;
+    }
+    lobbyView(r);
+});
+async function join(g) { room = null; clear(); net = null; await pull(true, g); if (!net)
+    return; coach = 9; document.body.classList.remove('title', 'net'); document.body.classList.add('live'); running = true; touched = performance.now(); if (jail().capital >= 0)
+    centre(jail().capital, small() ? 1.15 : 1.5); board(); }
+setInterval(async () => { if (net && S && S.winner < 0) {
+    if (performance.now() - net.got > often())
+        pull();
+}
+else if (room && !busy && document.body.classList.contains('net')) {
+    const r = await ask('lobby', { g: room.g });
+    if (!room)
+        return;
+    if (r.ok && r.on)
+        join(r.g);
+    else if (r.ok)
+        lobbyView(r);
+    else {
+        room = null;
+        say(r.why, 'b');
+        lobbyView();
+    }
+} }, 3000);
+/* ---------- 정보판 ---------- */
+function board() {
+    if (!S)
+        return;
+    const p = S.players[0], per = p.lands ? p.pool / p.lands : 0;
+    put('st', `<div><dt>나라 병력</dt><dd>${num(p.pool)}</dd></div><div><dt>전체/한도</dt><dd>${num(p.total)}<small>/${num(p.limit)}</small></dd></div><div><dt>${net ? '1시간마다' : '1분마다'}</dt><dd>+${num(net ? p.rate * 60 / net.speed : p.rate)}</dd></div><div><dt>칸당 수비</dt><dd>${per.toFixed(per < 10 ? 1 : 0)}</dd></div><div><dt>땅</dt><dd>${p.lands}<small>/${w.goal}</small></dd></div>`);
+    const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands);
+    put('rankT', small() ? '나라 순위' : `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
+    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 5 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`}</span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : ''));
+    const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
+    put('mineL', (ar.map(a => `<button data-m="${a.id}" class="mv" aria-pressed="${selArmy === a.id}"><span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}"><span>탑 · ${w.place(i)}</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + (net?.view.orders ?? []).map(q => `<button data-x="${q.id}"><span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '병력 모이면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
+    put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));
+    $('near').hidden = !net?.view.near.length;
+    $('pause').textContent = running ? '멈춤' : '계속';
+    dockView();
+}
+const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐'];
+function dockView() {
+    if (!S)
+        return;
+    const p = S.players[0], a = S.armies.find(q => q.id === selArmy);
+    if (!a)
+        selArmy = -1;
+    if (sel >= 0 && S.owner[sel] !== 0)
+        sel = -1;
+    if (way && S.owner[way[0]] !== 0)
+        way = null;
+    const src = a ? a.n : p.pool * ratio, path = draw && draw.length > 1 ? draw : way, b = sel >= 0 ? S.bld[sel] : 0;
+    let h = '';
+    if (mode2)
+        h = `<b>${BUILD[mode2]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · 한 채 <b>${price(S, 0, mode2)}명</b>${net ? '. 모자라면 예약돼' : ''}<br><small>${INFO[mode2]}</small>`;
+    else if (menu)
+        h = '무엇을 지을까? 나라 병력을 써서 짓고, 한 칸에 하나만 지을 수 있어';
+    else if (path) {
+        const q = forecast(w, S, 0, path, src, i => seen.has(i)), e = path[path.length - 1], mine = S.owner[e] === 0;
+        h = `<b>${num(src)}명</b> ${path.length - 1}칸 · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine ? S.bld[e] === 3 ? '. 탑에 들어가' : '. 나라 병력으로 돌아와' : ''}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳을 누르면 길이 이어져</small>' : ''}`;
+    }
+    else if (a)
+        h = `<b>${num(a.n)}명</b> 이동 중. 갈 곳을 누르면 길을 바꿔`;
+    else if (sel >= 0) {
+        const k = sel === p.capital ? '수도' : b ? BUILD[b] : '빈 땅', n = share(S, sel);
+        h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>쳐들어오면 ${num(n + S.troops[sel])}명이 지켜${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
+    }
+    else if (coach < 1 && running)
+        h = '<b>수도(★)에서 옆 땅으로 끌어봐.</b> 갈 곳을 눌러도 돼. 아래에서 보낼 비율을 골라';
+    else if (coach === 1 && S.t < 150)
+        h = '여러 줄로 나눠 보내면 빨리 넓어져. 병력이 모이면 <b>건설</b>에서 농장부터 지어봐';
+    else if (coach === 2 && S.t < 400 && !p.has[3])
+        h = '이웃 나라와 만날 것 같으면 <b>수비탑</b>을 짓고 병력을 넣어둬';
+    put('hint', h);
+    $('hint').hidden = !h;
+    const show = (id, on) => $(id).hidden = !on, calm = !menu && !mode2;
+    show('ratio', calm && !a);
+    document.querySelectorAll('#ratio button').forEach(q => q.setAttribute('aria-pressed', String(+q.dataset.q === ratio)));
+    if (!way)
+        late = false;
+    show('go', calm && !!way && !draw && !late);
+    show('late', calm && !!net && !!way && !draw && !late);
+    show('hours', calm && late);
+    show('back', calm && !!a && !a.back);
+    show('put', calm && !way && !a && b === 3 && S.ready[sel] <= S.t);
+    show('pull', calm && !way && !a && b === 3 && S.troops[sel] >= 1);
+    show('raze', calm && !way && !a && b > 0);
+    show('open', calm && !way && !a && !b);
+    show('kinds', !calm);
+    show('none', !calm || sel >= 0 || !!a || !!way);
+    document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k); q.querySelector('small').textContent = m + '명'; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', p.pool < m); });
+    $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
+}
+/** 옆 칸에서 쳐들어가 뺏을 때 잃는 인원 */
+const cost = (c) => { const l = w.adj[c].filter(j => S.owner[j] !== S.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, hold(w, S, c) * Math.min(...a.map(j => guard(w, S, c, j))))); };
+let way = null;
+const clear = () => { late = false; sel = selArmy = -1; draw = way = null; mode2 = 0; menu = false; };
+/** 그 칸에 고른 건물을 짓는다 */
+function place(c, quiet = false) { if (!S || c < 0 || !mode2)
+    return; if (net) {
+    if (asked.has(c))
+        return;
+    const e = why(w, S, 0, c, mode2);
+    if (e && !e.startsWith('병력')) {
+        if (!quiet)
+            say(e, 'b');
+        return;
+    }
+    asked.add(c);
+    order({ k: 'build', c, b: mode2 });
+    return;
+} const e = why(w, S, 0, c, mode2); if (e) {
+    if (!quiet)
+        say(e, 'b');
+    return;
+} build(w, S, 0, c, mode2); coach = Math.max(coach, 2); view.stale(); dirty = true; }
+/** c로 가는 제일 가까운 수도나 막사에서 떠나는 길 */
+function reach(c) { const l = bases(S, 0).filter(b => b !== c).sort((a, b) => Math.hypot(w.x[a] - w.x[c], w.y[a] - w.y[c]) - Math.hypot(w.x[b] - w.x[c], w.y[b] - w.y[c])).slice(0, 4); let best = null, d = Infinity; for (const b of l) {
+    const q = fast(b, c);
+    if (!q)
+        continue;
+    let t = 0;
+    for (let k = 1; k < q.length; k++)
+        t += w.cost(q[k - 1], q[k]) * (S.owner[q[k]] === 0 ? RULES.own : 1);
+    if (t < d) {
+        d = t;
+        best = q;
+    }
+} return best; }
+function events() {
+    if (!S || net)
+        return;
+    for (const e of S.ev) {
+        if (e.t <= evAt)
+            continue;
+        const nm = (i) => S.players[i]?.name ?? '';
+        if (e.type === 'hit' && e.vs === 0) {
+            if (e.t - (lastHit.get(e.by) ?? -99) > 25)
+                say(`${nm(e.by)}, ${w.place(e.at)} 공격 중!`, 'b');
+            lastHit.set(e.by, e.t);
+        }
+        else if (e.type === 'break') {
+            if (e.vs === 0)
+                say(`${w.place(e.at)} 성벽이 무너졌어!`, 'b');
+            else if (e.by === 0)
+                say('성벽을 부쉈어!', 'g');
+        }
+        else if (e.type === 'lost' && e.vs === 0) {
+            lostN++;
+            lostAt = e.at;
+            if (!lostT)
+                lostT = S.t;
+        }
+        else if (e.type === 'fall') {
+            if (e.vs === 0)
+                say(`수도 ${w.place(e.at)}를 뺏겼어! ${RULES.pause}초 동안 병력이 안 나와`, 'b');
+            else if (e.by === 0)
+                say(`${nm(e.vs)}의 수도를 차지했어!`, 'g');
+        }
+        else if (e.type === 'cap' && e.by === 0)
+            say(`새 수도는 ${w.place(e.at)}`);
+        else if (e.type === 'dead' && e.vs) {
+            if (met.has(e.vs))
+                say(`${nm(e.vs)}, 멸망`);
+        }
+    }
+    if (S.ev.length)
+        evAt = S.ev[S.ev.length - 1].t;
+    if (lostN && S.t - lostT > 2.5) {
+        say(`${w.place(lostAt)}${lostN > 1 ? ` 등 ${lostN}칸을` : ' 땅을'} 뺏겼어`, 'b');
+        lostN = 0;
+        lostT = 0;
+    }
+    const p = S.players[0];
+    if (S.winner >= 0 || !p.alive)
+        over();
+}
+const span = () => net ? wait(S.t) : clock(S.t);
+function over() { if (!running)
+    return; running = false; if (!net)
+    localStorage.removeItem(KEY); const p = S.players[0], win = S.winner === 0; put('endT', win ? '승리!' : p.alive ? '패배' : '멸망'); put('endB', win ? `${span()} 만에 땅 ${p.lands}칸을 차지했어.` : S.winner > 0 ? `${esc(S.players[S.winner].name)}이 땅 ${S.players[S.winner].lands}칸을 차지했어.` : `${span()} 동안 버텼어.`); $('end').showModal(); }
+/* ---------- 조작 ---------- */
+function cellAt(px, py) { let k = view.cellOf(...view.land(px, py)); if (k < 0)
+    return -1; let i = view.at[k]; if (i >= 0 && view.hgt[i] > 3) {
+    k = view.cellOf(...view.land(px, py, view.hgt[i]));
+    if (k >= 0 && view.at[k] >= 0)
+        i = view.at[k];
+} return i; }
+function armyAt(px, py) { if (!S)
+    return; let b, d = small() ? 26 : 20; for (const a of S.armies)
+    if (a.o === 0) {
+        const [x, y] = spot(a), q = Math.hypot(x - px, y - py);
+        if (q < d) {
+            d = q;
+            b = a;
+        }
+    } return b; }
+function zoom(k, px = W / 2, py = H / 2) { const [x, y] = view.land(px, py); cam.z = Math.max(Math.min(W / 5600, .15), .05, Math.min(5, cam.z * k)); view.aim(cam); const [a, b] = view.land(px, py); cam.x += x - a; cam.y += y - b; bound(); }
+/** 땅을 손가락에 붙여서 끈다 */
+function pan(px, py, dx, dy) { const [a, b] = view.land(px - dx, py - dy), [x, y] = view.land(px, py); cam.x -= x - a; cam.y -= y - b; bound(); }
+let lim = { a: 0, b: 0, c: 0, d: 0 };
+function bound() { cam.x = Math.max(lim.a, Math.min(lim.b, cam.x)); cam.y = Math.max(lim.c, Math.min(lim.d, cam.y)); view.aim(cam); dirty = true; }
+function centre(i, z = cam.z) { cam.x = w.x[i]; cam.y = w.y[i]; cam.z = z; bound(); }
+/** 지금 고른 병력으로 to까지 길을 이어 그린다 */
+function extend(to) { if (!draw || to < 0 || w.t[to] === 2)
+    return; const e = draw[draw.length - 1]; if (to === e)
+    return; const k = draw.indexOf(to); if (k >= 0) {
+    draw.length = k + 1;
+    return;
+} if (w.adj[e].includes(to)) {
+    draw.push(to);
+    return;
+} const q = fast(e, to); if (q && q.length < 16)
+    for (const i of q.slice(1)) {
+        const j = draw.indexOf(i);
+        if (j >= 0)
+            draw.length = j + 1;
+        else
+            draw.push(i);
+    } }
+const fast = (a, b) => route(w, a, b, undefined, i => { const o = seen.has(i) ? S.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 ? .6 + S.troops[i] * .03 + (S.bld[i] === 4 ? 8 : 0) : 0; });
+function go(path) {
+    if (!S || path.length < 2)
+        return;
+    if (net) {
+        if (selArmy >= 0)
+            order({ k: 'reroute', id: selArmy, path });
+        else {
+            const n = Math.floor(S.players[0].pool * ratio);
+            if (n < 1)
+                say('보낼 병력이 없어', 'b');
+            else
+                order({ k: 'send', path, n });
+        }
+        way = null;
+        sel = selArmy = -1;
+        dirty = true;
+        return;
+    }
+    if (selArmy >= 0) {
+        if (reroute(w, S, 0, selArmy, path))
+            say('길을 바꿨어');
+        selArmy = -1;
+        return;
+    }
+    if (send(w, S, 0, path, S.players[0].pool * ratio)) {
+        coach = Math.max(coach, 1);
+        if (S.armies.filter(a => a.o === 0).length > 2)
+            coach = 2;
+    }
+    else
+        say('보낼 병력이 없어', 'b');
+    way = null;
+    sel = -1;
+    dirty = true;
+}
+const pts = new Map();
+let mode = '', from = { x: 0, y: 0 }, moved = 0, gap = 0;
+cv.onpointerdown = e => {
+    cv.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    touched = performance.now();
+    asked.clear();
+    if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        gap = Math.hypot(a.x - b.x, a.y - b.y);
+        mode = 'pinch';
+        draw = null;
+        return;
+    }
+    moved = 0;
+    from = { x: e.clientX, y: e.clientY };
+    mode = 'pan';
+    if (!S || menu && !mode2)
+        return;
+    const a = armyAt(e.clientX, e.clientY), c = cellAt(e.clientX, e.clientY);
+    if (mode2) {
+        if (mode2 === 4 && c >= 0 && S.owner[c] === 0)
+            mode = 'lay';
+        return;
+    }
+    if (a) {
+        mode = 'draw';
+        draw = [here(a)];
+        pend = { a: a.id, c: -1 };
+    }
+    else if (c >= 0 && bases(S, 0).includes(c)) {
+        mode = 'draw';
+        draw = [c];
+        pend = { a: -1, c };
+    }
+};
+let pend = { a: -1, c: -1 };
+cv.onpointermove = e => {
+    const p = pts.get(e.pointerId);
+    if (!p)
+        return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    if (mode === 'pinch' && pts.size >= 2) {
+        const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+        pan((a.x + b.x) / 2, (a.y + b.y) / 2, dx / 2, dy / 2);
+        if (gap)
+            zoom(d / gap, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        gap = d;
+        return;
+    }
+    moved = Math.max(moved, Math.hypot(e.clientX - from.x, e.clientY - from.y));
+    if (moved < 7)
+        return;
+    if (mode === 'lay') {
+        place(cellAt(from.x, from.y), true);
+        place(cellAt(e.clientX, e.clientY), true);
+        dockView();
+        return;
+    }
+    if (mode === 'draw' && draw) {
+        if (pend.a >= 0) {
+            selArmy = pend.a;
+            sel = -1;
+            const a = S.armies.find(q => q.id === pend.a);
+            if (!a) {
+                draw = null;
+                mode = 'pan';
+                return;
+            }
+            if (here(a) !== draw[0])
+                draw = [here(a)];
+        }
+        else {
+            sel = selArmy = -1;
+            way = null;
+        }
+        extend(cellAt(e.clientX, e.clientY));
+        dirty = true;
+        dockView();
+    }
+    else if (mode === 'pan')
+        pan(e.clientX, e.clientY, dx, dy);
+};
+cv.onpointerup = cv.onpointercancel = e => {
+    pts.delete(e.pointerId);
+    if (mode === 'pinch') {
+        if (!pts.size)
+            mode = '';
+        return;
+    }
+    const tap = moved < 7 && e.type === 'pointerup', d = draw, m = mode;
+    draw = null;
+    mode = '';
+    dirty = true;
+    if (!tap) {
+        if (m === 'draw' && d && d.length > 1 && e.type === 'pointerup')
+            go(d);
+        board();
+        return;
+    }
+    const c = cellAt(e.clientX, e.clientY);
+    if (!S) {
+        if (c >= 0) {
+            if (w.t[c] === 2 || !w.adj[c].length)
+                say('높은 산에서는 시작할 수 없어', 'b');
+            else if (room) {
+                busy = true;
+                ask('pick', { g: room.g, c }).then(r => { busy = false; if (r.ok)
+                    lobbyView(r);
+                else
+                    say(r.why, 'b'); });
+            }
+            else {
+                pickAt = c;
+                put('pick', `<b>${w.place(c)}</b> · ${SHAPE[w.t[c]]}`);
+            }
+        }
+        return;
+    }
+    if (menu && !mode2) {
+        menu = false;
+        board();
+        return;
+    }
+    if (mode2) {
+        place(c);
+        board();
+        return;
+    }
+    const a = armyAt(e.clientX, e.clientY);
+    if (a && a.id !== selArmy && !way) {
+        clear();
+        selArmy = a.id;
+        board();
+        return;
+    }
+    if (c < 0) {
+        clear();
+        board();
+        return;
+    }
+    if (selArmy >= 0) {
+        const q = S.armies.find(x => x.id === selArmy);
+        if (a || !q)
+            selArmy = -1;
+        else if (w.t[c] === 2)
+            say('높은 산은 지나갈 수 없어', 'b');
+        else {
+            const l = fast(here(q), c);
+            if (l)
+                go(l);
+            else
+                say('그쪽으로 가는 길이 없어', 'b');
+        }
+        board();
+        return;
+    }
+    if (!way && S.owner[c] === 0) {
+        const on = sel === c;
+        clear();
+        if (!on)
+            sel = c;
+        board();
+        return;
+    }
+    if (w.t[c] === 2) {
+        say('높은 산은 지나갈 수 없어', 'b');
+        return;
+    }
+    if (way) {
+        draw = way;
+        extend(c);
+        way = draw;
+        draw = null;
+    }
+    else {
+        sel = -1;
+        way = reach(c);
+        if (!way)
+            say('그쪽으로 가는 길이 없어', 'b');
+        const o = seen.has(c) ? S.owner[c] : -1;
+        say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${!seen.has(c) ? '안 보이는 곳' : `${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · 뺏으려면 ${cost(c)}명`}`);
+    }
+    board();
+};
+cv.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0014), e.clientX, e.clientY); };
+$('zi').onclick = () => zoom(1.35);
+$('zo').onclick = () => zoom(1 / 1.35);
+$('zc').onclick = () => { if (S && S.players[0].capital >= 0)
+    centre(S.players[0].capital); };
+document.querySelectorAll('#ratio button').forEach(b => b.onclick = () => { ratio = +b.dataset.q; dirty = true; board(); });
+$('back').onclick = () => { if (net) {
+    order({ k: 'recall', id: selArmy });
+    selArmy = -1;
+    board();
+    return;
+} if (S && recall(S, 0, selArmy))
+    say('부대가 되돌아와'); selArmy = -1; board(); };
+$('go').onclick = () => { if (way)
+    go(way); board(); };
+$('late').onclick = () => { late = true; board(); };
+document.querySelectorAll('#hours button').forEach(b => b.onclick = () => { if (net && way) {
+    order({ k: 'later', path: way, q: ratio, wait: +b.dataset.h * 3600 / net.speed });
+    say(`${b.textContent} 보내기로 예약했어`, 'g');
+} way = null; late = false; dirty = true; board(); });
+$('nearL').onclick = e => { const d = e.target.closest('button')?.dataset.c; if (d) {
+    centre(+d, Math.max(cam.z, .9));
+    board();
+} };
+$('open').onclick = () => { menu = true; way = null; board(); };
+document.querySelectorAll('#kinds button').forEach(b => b.onclick = () => { mode2 = +b.dataset.k; if (sel >= 0)
+    place(sel); sel = -1; dirty = true; board(); });
+$('put').onclick = () => { if (!S)
+    return; const q = reach(sel); if (q)
+    go(q);
+else
+    say('탑까지 가는 길이 없어', 'b'); board(); };
+$('pull').onclick = () => { if (!S)
+    return; if (net) {
+    order({ k: 'empty', c: sel });
+    return;
+} say(empty(S, 0, sel) ? '탑의 병력이 나라 병력으로 돌아왔어' : '싸우는 중에는 못 빼'); dirty = true; board(); };
+$('raze').onclick = () => { if (!S)
+    return; if (net) {
+    order({ k: 'raze', c: sel });
+    return;
+} const k = BUILD[S.bld[sel]]; say(raze(S, 0, sel) ? `${k}, 없앴어` : '싸우는 중에는 못 없애'); view.stale(); dirty = true; board(); };
+$('none').onclick = () => { clear(); dirty = true; board(); };
+$('mineL').onclick = e => { const d = e.target.closest('button')?.dataset; if (!d || !S)
+    return; if (d.x) {
+    order({ k: 'cancel', id: +d.x });
+    return;
+} clear(); if (d.c) {
+    sel = +d.c;
+    centre(sel, Math.max(cam.z, .8));
+}
+else {
+    selArmy = +d.m;
+    const a = S.armies.find(q => q.id === selArmy);
+    if (a)
+        centre(here(a), Math.max(cam.z, .8));
+} board(); };
+$('pause').onclick = () => { if (net || !S || S.winner >= 0)
+    return; running = !running; dirty = true; board(); };
+$('menu').onclick = () => { if (!net)
+    running = false; board(); put('mCode', net ? `초대 코드 <b class="code">${net.code}</b>` : ''); $('mBell').hidden = !net || !('Notification' in window) || Notification.permission !== 'default'; $('mQuit').hidden = !net; $('mNew').textContent = net ? '판 목록으로' : '그만두고 새로 하기'; $('mn').showModal(); };
+$('mGo').onclick = () => { $('mn').close(); running = true; board(); };
+$('mBell').onclick = async () => { const p = await Notification.requestPermission(); $('mBell').hidden = true; say(p === 'granted' ? '이 창이 떠 있는 동안 공격받으면 알려줄게' : '알림이 꺼져 있어'); };
+$('mQuit').onclick = async () => { if (!net || !confirm('정말 이 판에서 나갈까? 내 나라는 AI가 맡고, 되돌릴 수 없어.'))
+    return; const r = await ask('quit', { g: net.g }); $('mn').close(); if (r.ok)
+    out();
+else
+    say(r.why, 'b'); };
+$('tNet').onclick = () => { pickAt = -1; lobbyView(); };
+$('aNo').onclick = () => $('away').close();
+$('mNew').onclick = $('eNew').onclick = () => { if (net) {
+    $('mn').close();
+    $('end').close();
+    out();
+    return;
+} $('mn').close(); $('end').close(); localStorage.removeItem(KEY); title(); };
+$('mRule').onclick = $('tRule').onclick = () => $('rule').showModal();
+$('rNo').onclick = () => $('rule').close();
+document.onkeydown = e => { if (document.querySelector('dialog[open]') || !S)
+    return; if (e.code === 'Space') {
+    e.preventDefault();
+    $('pause').click();
+}
+else if (e.code === 'Escape')
+    $('none').click();
+else if (e.code === 'KeyC')
+    $('zc').click();
+else if (e.code === 'KeyB')
+    $('open').click();
+else if (e.code === 'Enter' && way)
+    $('go').click();
+else if (/^Digit[1-4]$/.test(e.code)) {
+    ratio = +e.code[5] / 4;
+    board();
+} };
+document.querySelectorAll('#lv button').forEach(b => b.onclick = () => { level = +b.dataset.l; document.querySelectorAll('#lv button').forEach(q => q.setAttribute('aria-pressed', String(q === b))); });
+function title() { S = null; running = false; clear(); met.clear(); pickAt = -1; coach = 0; document.body.classList.add('title'); put('pick', '지도에서 시작할 땅을 눌러줘. 안 고르면 아무 데나 잡아 줘'); $('tCont').hidden = !saved(); whole(); }
+function whole() { cam.x = (lim.a + lim.b) / 2; cam.y = (lim.c + lim.d) / 2; cam.z = Math.min((W - (small() ? 0 : 380)) / (lim.b - lim.a + 300), H / (lim.d - lim.c + 300)); if (!small())
+    cam.x -= 190 / cam.z;
+else
+    cam.y += H * .22 / cam.z; view.aim(cam); dirty = true; }
+function start() { let c = pickAt; if (c < 0)
+    do
+        c = Math.floor(Math.random() * w.n);
+    while (w.t[c] === 2 || w.adj[c].length < 4); S = newGame(w, c, '내 나라', Math.floor(Math.random() * 1e9), level); play(); }
+function play() { document.body.classList.remove('title'); evAt = S.ev.length ? S.ev[S.ev.length - 1].t : 0; lostN = 0; running = true; look(); centre(S.players[0].capital, small() ? 1.15 : 1.5); board(); }
+const saved = () => { try {
+    return localStorage.getItem(KEY);
+}
+catch {
+    return null;
+} };
+$('tGo').onclick = start;
+$('tCont').onclick = () => { try {
+    S = JSON.parse(saved());
+    tally(w, S);
+    coach = 2;
+    play();
+}
+catch {
+    say('저장된 판을 못 열었어', 'b');
+} };
+function size() { W = innerWidth; H = innerHeight; dpr = Math.min(small() ? 1.6 : 2, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; if (view) {
+    q = Math.min(q, best());
+    view.resize(W, H, q);
+    view.aim(cam);
+} dirty = true; }
+addEventListener('resize', size);
+/** 기기가 버거워하면 입체 화면의 화질을 낮추고, 여유가 있으면 다시 올린다 */
+let q = 1.25, slow = 0, quick = 0, cap = 0;
+const best = () => Math.min(devicePixelRatio || 1, small() ? 1.6 : 1.5);
+function tune(d) { if (d > 200)
+    return; if (d > 22) {
+    slow++;
+    quick = 0;
+}
+else {
+    quick++;
+    slow = Math.max(0, slow - .5);
+} if (slow > 14) {
+    slow = 0;
+    if (q > .7)
+        view.quality(q = Math.max(.7, q * .82));
+    else
+        cap = 32;
+}
+else if (quick > 600 && q < best()) {
+    quick = 0;
+    view.quality(q = Math.min(best(), q * 1.12));
+} }
+let acc = 0, tb = 0, ts = 0, tr = 0;
+let wasDrawn = false;
+function frame(now) {
+    requestAnimationFrame(frame);
+    const gap0 = now - last, dt = Math.min(.5, gap0 / 1000);
+    last = now;
+    if (wasDrawn)
+        tune(gap0);
+    wasDrawn = false;
+    if (S && net && !document.hidden) {
+        glide(dt);
+        if (now - tb > 500) {
+            tb = now;
+            board();
+            view.stale();
+        }
+        if (now - tr >= cap)
+            dirty = true;
+    }
+    if (S && !net && running && !document.hidden) {
+        acc += dt;
+        while (acc >= .1) {
+            acc -= .1;
+            step(w, S, .1);
+            runAI(w, S, .1);
+        }
+        if (now - tb > 250) {
+            tb = now;
+            look();
+            events();
+            board();
+        }
+        if (now - ts > 8000) {
+            ts = now;
+            try {
+                localStorage.setItem(KEY, JSON.stringify(S));
+            }
+            catch { /* 저장 못 해도 계속 */ }
+        }
+        if (now - tr >= cap)
+            dirty = true;
+    }
+    if (dirty) {
+        dirty = false;
+        tr = now;
+        render(now);
+        wasDrawn = true;
+    }
+}
+size();
+fetch('hex.json').then(r => r.json()).then((d) => { w = new World(d); view = new View($('gl'), w, COL); lim = { a: Math.min(...w.x), b: Math.max(...w.x), c: Math.min(...w.y), d: Math.max(...w.y) }; size(); title(); $('load').remove(); requestAnimationFrame(frame); document.fonts?.ready.then(() => dirty = true); }).catch(() => { $('load').textContent = '이 기기에서는 입체 지도를 열 수 없어. 다른 브라우저로 열어 줘'; });

@@ -1,0 +1,46 @@
+import { World, State, RULES, rand, route, send, here, forecast, build, why, price, bases, hold, empty, walled } from './engine.js';
+const EVERY = [5, 3.2, 2.2];
+export function runAI(w: World, s: State, dt: number) { let done = false; for (const p of s.players) if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) { p.think = EVERY[s.level] * (.8 + rand(s) * .4); think(w, s, p.id); done = true; } }
+/** 한 나라가 한 번 생각한다: 막기, 짓기, 빈 땅 먹기, 이웃 치기 */
+export function think(w: World, s: State, me: number) {
+  const p = s.players[me], mine = (i: number) => s.owner[i] === me, base = bases(s, me); if (!base.length) return;
+  const busy = new Set<number>(); for (const a of s.armies) if (a.o === me) for (let k = a.i; k < a.path.length; k++) busy.add(a.path[k]);
+  const from = (i: number) => base.reduce((b, c) => dist(w, c, i) < dist(w, b, i) ? c : b, base[0]), foesNear = border(w, s, me), keep = p.limit * (foesNear.length ? .12 : .04); let free = p.pool - keep;
+  // 1. 깊이 들어온 적 부대를 길에서 막는다
+  const foe = s.armies.filter(a => a.o !== me && a.n > 15 && mine(a.path[a.i + 1] ?? -1)).sort((a, b) => b.n - a.n)[0];
+  if (foe && p.pool > foe.n * 1.1 && !s.armies.some(a => a.o === me && a.path[a.path.length - 1] === here(foe))) { const c = from(here(foe)), at = here(foe); if (c !== at) { const q = route(w, c, at, mine); if (q && q.length < 22 && send(w, s, me, q, foe.n * 1.3 + 15)) free = p.pool - keep; } }
+  // 2. 짓기. 후방엔 농장, 앞쪽엔 막사와 탑, 탑 앞엔 성벽
+  if (rand(s) < .5 && free > 20) {
+    const pick = (ok: (i: number) => number) => { let b = -1, t = 0; for (let k = 0; k < 60; k++) { const i = Math.floor(rand(s) * w.n); if (!mine(i) || s.cut[i] || s.bld[i] || i === p.capital) continue; const v = ok(i); if (v > t) { t = v; b = i; } } return b; };
+    const put = (k: number, per: number, x: number, ok: (i: number) => number) => { if (p.has[k] >= p.lands / per || free < price(s, me, k) * x) return false; const c = pick(ok); return c >= 0 && !why(w, s, me, c, k) && build(w, s, me, c, k); };
+    const edge = (i: number) => w.near[i].filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j)).length;
+    if (put(2, 40, 1.6, i => edge(i) ? 0 : RULES.farm[w.t[i]] + rand(s)) || put(1, 80, 1.6, i => edge(i) ? 0 : Math.min(...base.map(c => dist(w, c, i)))) || foesNear.length && put(3, 45, 1.6, i => edge(i) && ![...w.ring(i).keys()].some(j => s.bld[j] === 3 && mine(j)) ? 1 + rand(s) : 0)) free = p.pool - keep;
+    else if (s.towers.length) { const t = s.towers.filter(mine), c = t[Math.floor(rand(s) * t.length)]; if (c !== undefined) {
+      const l = [...w.ring(c)].filter(([i, d]) => d && d < 3 && mine(i) && !s.bld[i] && i !== p.capital && edge(i)).slice(0, 2); for (const [i] of l) if (p.has[4] < p.has[3] * 4 && free > RULES.cost[4] * 3 && build(w, s, me, i, 4)) free -= RULES.cost[4];
+      const front = [...w.ring(c).keys()].some(edge), want = front ? p.limit * .25 / Math.max(3, t.length) : 0; if (s.troops[c] > want * 1.6 + 5) { empty(s, me, c); free = p.pool - keep; } if (want > 5 && s.troops[c] < want * .6 && free > want && !s.armies.some(a => a.o === me && a.path[a.path.length - 1] === c)) { const q = route(w, from(c), c, mine); if (q && send(w, s, me, q, want - s.troops[c])) free = p.pool - keep; } } }
+  }
+  // 3. 빈 땅
+  for (let k = 0; k < 3 && free >= 14; k++) {
+    const c = base[Math.floor(rand(s) * base.length)], q = spread(w, s, me, c, busy, -1, 34); if (!q) break; let n = q.reduce((a, i) => a + (mine(i) ? 0 : s.troops[i]), 5); if (n > free) break; if (left(w, s, me, q, n) < 4) { n *= 1.5; if (n > free) break; } if (!send(w, s, me, q, n)) break; free -= n; q.forEach(i => busy.add(i));
+  }
+  // 4. 약한 이웃: 수도까지 뚫을 수 있으면 뚫고, 아니면 국경 땅을 뺏는다
+  if (free < 30 || !foesNear.length) return; const full = p.total > p.limit * .8, t = foesNear.map(o => ({ o, v: (s.players[o].total + s.players[o].lands * 2) * (.8 + rand(s) * .5) })).sort((a, b) => a.v - b.v)[0].o, v = s.players[t], cap = v.capital;
+  if (cap >= 0 && free > p.limit * (full ? .2 : .4)) {
+    const c = from(cap), q = route(w, c, cap, i => mine(i) || s.owner[i] === t || s.owner[i] < 0, i => mine(i) ? 0 : 1 + s.troops[i] * .05 + (walled(s, i) ? 8 : 0) + (s.bld[i] === 3 ? 3 : 0));
+    if (q && q.length < (full ? 140 : 60) && left(w, s, me, q, free) > free * (full ? .1 : .25)) { send(w, s, me, q, free); return; }
+  }
+  for (let k = 0; k < (full ? 3 : 1); k++) { const c = base[Math.floor(rand(s) * base.length)], q = spread(w, s, me, c, busy, t, 60); if (!q) break; let n = 12; for (let i = 1; i < q.length; i++) if (!mine(q[i])) n += 1 + hold(w, s, q[i]) * 1.25; if (n > free) break; if (!send(w, s, me, q, n)) break; free -= n; q.forEach(i => busy.add(i)); }
+  // 5. 성벽과 탑에 막혔으면 병력을 모아서 부순다
+  if (full && free > p.limit * .3) { const c = base[Math.floor(rand(s) * base.length)], q = spread(w, s, me, c, busy, t, 60, true); if (q) for (const n of [free * .4, free * .7, free]) if (left(w, s, me, q, n) > n * .15) { send(w, s, me, q, n); break; } }
+}
+const dist = (w: World, a: number, b: number) => Math.hypot(w.x[a] - w.x[b], w.y[a] - w.y[b]);
+const left = (w: World, s: State, me: number, q: number[], n: number) => forecast(w, s, me, q, n).left;
+function border(w: World, s: State, me: number) { const o = new Set<number>(); s.owner.forEach((v, i) => { if (v === me) for (const j of w.adj[i]) if (s.owner[j] >= 0 && s.owner[j] !== me) o.add(s.owner[j]); }); return [...o]; }
+/** c에서 내 땅을 지나 가장 가까운 want 땅으로 간 뒤, 이어서 몇 칸 더 먹는 길 */
+function spread(w: World, s: State, me: number, c: number, busy: Set<number>, want: number, reach: number, siege = false): number[] | null {
+  const ok = (v: number) => s.owner[v] === want && !busy.has(v) && (siege || !walled(s, v) && s.bld[v] !== 3), prev = new Map<number, number>([[c, -1]]); let front = [c], hit = -1;
+  for (let d = 0; d < reach && hit < 0 && front.length; d++) { const nx: number[] = []; for (const u of front) for (const v of w.adj[u]) { if (prev.has(v)) continue; if (s.owner[v] === me) { prev.set(v, u); nx.push(v); } else if (ok(v) && (d > 6 || !w.sea.has(w.key(u, v)))) { prev.set(v, u); hit = v; break; } } front = nx; }
+  if (hit < 0) return null; const q = [hit]; let k = hit; while ((k = prev.get(k)!) >= 0) q.push(k); q.reverse(); const len = want < 0 ? 9 + Math.floor(rand(s) * 7) : 10;
+  for (let i = 1; i < len; i++) { const u = q[q.length - 1], l = w.adj[u].filter(v => ok(v) && !q.includes(v)).map(v => ({ v, k: w.adj[v].filter(j => s.owner[j] === me || q.includes(j)).length - w.cost(u, v) * .8 - (want < 0 ? s.troops[v] * .12 : 0) + rand(s) * .8 })); if (!l.length) break; q.push(l.sort((a, b) => b.k - a.k)[0].v); }
+  return q;
+}

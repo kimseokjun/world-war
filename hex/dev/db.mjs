@@ -1,0 +1,2 @@
+import{PGlite}from'@electric-sql/pglite';import{pgcrypto}from'@electric-sql/pglite/contrib/pgcrypto';import fs from'fs';
+export async function mk(){const pg=new PGlite({extensions:{pgcrypto}});await pg.exec('create schema extensions;create extension pgcrypto schema extensions;');await pg.exec(fs.readFileSync('/home/claude/hex/server/schema.sql','utf8'));return{pg,q:async(t,a)=>(await pg.query(t,a)).rows,tx:f=>pg.transaction(t=>f(async(x,a)=>(await t.query(x,a)).rows))}}
