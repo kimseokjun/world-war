@@ -9,8 +9,14 @@ export const RULES = {
   start: 60, base: 150, land: 15, curve: .8, grow: .22, growBase: 30, pause: 30,
   // 나라 병력은 땅마다 똑같이 나뉘어 지킨다. 수도는 capHold만큼 더, 끊긴 땅은 cutHold만큼만
   capHold: .1, cutHold: .3,
-  // 건물 값(병력)과 짓는 초: 막사, 농장, 수비탑, 성벽. 같은 건물은 지을 때마다 more만큼 비싸진다(성벽은 늘 같다)
-  cost: [0, 40, 30, 35, 30], time: [0, 15, 10, 15, 8], more: .2,
+  hour: 24,                        // 1~2주 판에서 1시간이 게임 시간으로 몇 초인지. 자원은 1시간 단위로 적는다
+  // 건물 값 [목재, 석재, 금], 짓는 초, 지을 수 있는 시대. 막사, 농장, 수비탑, 성벽, 시장, 벌목장, 채석장. 지을 때마다 more만큼 비싸진다(성벽은 늘 같다)
+  cost: [[0, 0, 0], [60, 30, 0], [40, 10, 0], [40, 60, 20], [20, 30, 0], [50, 50, 0], [0, 30, 0], [30, 0, 0]], time: [0, 15, 10, 15, 8, 12, 8, 8], need: [0, 0, 1, 2, 1, 2, 0, 0], more: .2,
+  keep: 10, work: 10, town: 5, yield: [[0, 0, 1], [0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 0, .5]], coin: 2, stock: [100, 60, 0], buy: 2, loot: .5, // 1시간마다: 성채, 전용 건물, 도시 금, 지형별 땅 한 칸. 금이 나오는 시대, 처음 자원, 목재·석재 1을 사는 금, 성채를 뺏으면 가져가는 몫
+  // 성채를 올리는 값과 시간(시간 단위)
+  era: [[0, 0, 0, 0], [200, 100, 0, 1], [700, 500, 0, 2], [1800, 1800, 1200, 3], [4000, 5000, 4000, 5], [9000, 11000, 12000, 7], [16000, 20000, 28000, 9], [28000, 36000, 55000, 12]],
+  iron: .1, stoneWall: 2, cannon: 4, rail: .5, horse: .05, horseMax: .2, // 철기: 공격 때 덜 잃는 몫, 중세: 성벽 배수, 화약: 탑 사거리, 산업: 내 땅 이동 배수, 말 하나마다 빨라지는 몫
+  late: 14 * 576, fade: .03, floor: .2, // 이 시각이 지나면 하루마다 이기는 데 필요한 땅이 줄어든다
   camp: [10, .01], farm: [8, 5, 0, 6, 3], dry: 1,        // 막사가 분당 더 내는 병력(고정, 한도 비율), 농장 하나가 땅 몇 칸 몫을 하는지(지형별), 사막의 주인 없는 땅을 지키는 병력 배수
   range: 3, arrow: [.5, .02, 500], // 수비탑 사거리(칸), 초당 피해: 고정, 넣은 1명당, 세는 최대 인원
   wallHp: 900, chip: [2, .7], mendWall: 15, share: .5, // 성벽(서 있는 동안 안쪽은 안 다친다): 튼튼함, 부수는 힘(고정, 인원의 거듭제곱), 초당 수리, 탑에서 도우러 나오는 비율
@@ -18,7 +24,7 @@ export const RULES = {
 };
 export interface MapData { grid: [number, number, number, number]; kind: string; size: number; cells: [number, number, number, string, number, string][]; river: [number, number][]; sea: [number, number][]; rivers: Record<string, [number, number][]>; bg: string }
 export class World {
-  n: number; t: number[]; x: number[] = []; y: number[] = []; name: string[]; city: boolean[]; side: string[]; adj: number[][]; near: number[][]; private rings = new Map<number, Map<number, number>>(); river = new Set<number>(); sea = new Set<number>(); at = new Map<string, number>(); land: number; goal: number;
+  n: number; t: number[]; x: number[] = []; y: number[] = []; name: string[]; city: boolean[]; side: string[]; adj: number[][]; near: number[][]; private rings = new Map<number, Map<number, number>>(); river = new Set<number>(); sea = new Set<number>(); at = new Map<string, number>(); land: number; goal: number; horse = new Set<number>();
   constructor(public d: MapData) {
     const c = d.cells, R = d.size / Math.sqrt(3); this.n = c.length; this.t = c.map(q => q[2]); this.name = c.map(q => q[3]); this.city = c.map(q => !!q[4]); this.side = c.map(q => q[5]);
     c.forEach(([q, r], i) => { this.x.push((q + (r & 1 ? .5 : 0)) * d.size); this.y.push(r * R * 1.5); this.at.set(q + ',' + r, i); });
@@ -26,26 +32,35 @@ export class World {
     this.adj = c.map((_, i) => this.t[i] === 2 ? [] : this.around(i).filter(j => j >= 0 && this.t[j] !== 2));
     for (const [a, b] of d.river) this.river.add(this.key(a, b));
     for (const [a, b] of d.sea) { this.sea.add(this.key(a, b)); this.adj[a].push(b); this.adj[b].push(a); }
-    this.land = this.t.filter(t => t !== 2).length; this.goal = Math.ceil(this.land * RULES.goal);
+    this.land = this.t.filter(t => t !== 2).length; this.goal = Math.ceil(this.land * RULES.goal); this.herd();
   }
+  /** 말이 있는 평지. 지도마다 늘 같은 자리 */
+  private herd() { const c = this.t.map((t, i) => t === 0 && !this.city[i] ? { i, v: Math.abs(Math.sin(i * 91.7 + 4.1) * 9973 % 1) - (this.y[i] < -200 ? .35 : 0) } : null).filter(q => q) .sort((a, b) => a!.v - b!.v); for (const q of c) { if (this.horse.size >= 28) break; if (![...this.horse].some(h => Math.hypot(this.x[h] - this.x[q!.i], this.y[h] - this.y[q!.i]) < 300)) this.horse.add(q!.i); } }
   key(a: number, b: number) { return a < b ? a * this.n + b : b * this.n + a; }
   /** 방향 0~5: 동, 남동, 남서, 서, 북서, 북동. 없으면 -1 */
   around(i: number): number[] { const [q, r] = this.d.cells[i], o = r & 1; return [[q + 1, r], [q + o, r + 1], [q - 1 + o, r + 1], [q - 1, r], [q - 1 + o, r - 1], [q + o, r - 1]].map(p => this.at.get(p[0] + ',' + p[1]) ?? -1); }
   cost(a: number, b: number) { const k = this.key(a, b); return RULES.step[this.t[b]] + (this.sea.has(k) ? RULES.sea : this.river.has(k) ? RULES.river : 0); }
-  /** i에서 사거리 안에 드는 칸과 거리 */
-  ring(i: number) { let m = this.rings.get(i); if (!m) { m = new Map([[i, 0]]); let f = [i]; for (let d = 1; d <= RULES.range; d++) { const n: number[] = []; for (const u of f) for (const v of this.near[u]) if (v >= 0 && !m.has(v)) { m.set(v, d); n.push(v); } f = n; } this.rings.set(i, m); } return m; }
+  /** i에서 네 칸 안에 드는 칸과 거리 */
+  ring(i: number) { let m = this.rings.get(i); if (!m) { m = new Map([[i, 0]]); let f = [i]; for (let d = 1; d <= RULES.cannon; d++) { const n: number[] = []; for (const u of f) for (const v of this.near[u]) if (v >= 0 && !m.has(v)) { m.set(v, d); n.push(v); } f = n; } this.rings.set(i, m); } return m; }
   place(i: number) { return this.city[i] ? this.name[i] : `${this.name[i]} ${this.side[i]}쪽`; }
 }
-export interface Player { id: number; name: string; kind: 'human' | 'ai'; alive: boolean; capital: number; pool: number; stop: number; lands: number; linked: number; total: number; limit: number; rate: number; main: number; each: number; has: number[]; crop: number; think: number }
+export interface Player { id: number; name: string; kind: 'human' | 'ai'; alive: boolean; capital: number; pool: number; stop: number; lands: number; linked: number; total: number; limit: number; rate: number; res: number[]; inc: number[]; era: number; up: number; horse: number; main: number; each: number; has: number[]; crop: number; think: number }
 export interface Army { id: number; o: number; n: number; path: number[]; i: number; p: number; fight: boolean; held: boolean; back?: boolean }
 export interface Lent { n: number; own: number; pool: number; from: number; help: number }
-export interface Ev { t: number; type: 'hit' | 'lost' | 'cap' | 'dead' | 'win' | 'fall' | 'break'; by: number; vs: number; at: number }
+export interface Ev { t: number; type: 'hit' | 'lost' | 'cap' | 'dead' | 'win' | 'fall' | 'break' | 'era'; by: number; vs: number; at: number }
 export interface State { t: number; seed: number; owner: number[]; troops: number[]; cut: boolean[]; players: Player[]; armies: Army[]; next: number; winner: number; level: number; ev: Ev[]; dirty: boolean;
-  /** 칸마다 건물 번호(0 없음, 1 막사, 2 농장, 3 수비탑, 4 성벽)와 다 지어지는 시각 */ bld: number[]; ready: number[];
+  /** 칸마다 건물 번호(0 없음, 1 막사, 2 농장, 3 수비탑, 4 성벽, 5 시장, 6 벌목장, 7 채석장)와 다 지어지는 시각 */ bld: number[]; ready: number[];
   /** 금이 간 성벽의 남은 튼튼함 */ worn: Record<number, number>;
   /** 공격받는 칸에 나라와 탑에서 보낸 병력 */ lent: Record<number, Lent>;
   towers: number[]; camps: number[]; shots: [number, number][] }
-export const BUILD = ['', '막사', '농장', '수비탑', '성벽'];
+export const BUILD = ['', '막사', '농장', '수비탑', '성벽', '시장', '벌목장', '채석장'];
+export const ERAS = ['구석기', '신석기', '청동기', '철기', '중세', '화약', '산업', '현대'], GOODS = ['목재', '석재', '금'];
+const ZERO = () => [0, 0, 0, 0, 0, 0, 0, 0];
+export const range = (s: State, o: number) => o >= 0 && s.players[o].era >= 5 ? RULES.cannon : RULES.range;
+/** 그 칸 성벽의 원래 튼튼함 */
+export const tough = (s: State, c: number) => RULES.wallHp * (s.owner[c] >= 0 && s.players[s.owner[c]].era >= 4 ? RULES.stoneWall : 1);
+/** 부대가 옆 칸으로 가는 데 걸리는 초 */
+export const leg = (w: World, s: State, o: number, a: number, b: number, to = s.owner[b]) => { const p = s.players[o]; return RULES.pace * w.cost(a, b) * (to === o ? RULES.own * (p.era >= 6 ? RULES.rail : 1) : to >= 0 ? RULES.foe : 1) * (1 - Math.min(RULES.horseMax, p.horse * RULES.horse)); };
 export const rand = (s: State) => { s.seed = (s.seed * 48271) % 2147483647; return s.seed / 2147483647; };
 const NAMES = ['청람', '백야', '황원', '자운', '설국', '흑요', '송림', '단풍', '은하', '비취', '노을', '서리', '해일', '새벽', '구름', '모래'];
 /** start가 배열이면 여러 사람이 각자 고른 칸에서 시작한다 */
@@ -54,7 +69,7 @@ export function newGame(w: World, start: number | { c: number; name: string }[],
   // 주인 없는 땅에도 지키는 병력이 있다. 험한 땅일수록 많고, 도시가 있던 칸은 두 배
   const lump = Array.from({ length: 40 }, () => { const c = Math.floor(rand(s) * w.n); return [w.x[c], w.y[c], rand(s)]; });
   for (let i = 0; i < w.n; i++) if (w.t[i] !== 2) { let a = 0, b = 0; for (const [x, y, v] of lump) { const k = 1 / ((w.x[i] - x) ** 2 + (w.y[i] - y) ** 2 + 9000); a += v * k; b += k; } s.troops[i] = Math.round((RULES.wild[0] + (RULES.wild[1] - RULES.wild[0]) * (a / b * .7 + rand(s) * .3)) * (w.t[i] === 4 ? RULES.dry : RULES.guard[w.t[i]]) * (w.city[i] ? 2 : 1)); }
-  const put = (c: number, nm: string, kind: 'human' | 'ai') => { const id = s.players.length; s.players.push({ id, name: nm, kind, alive: true, capital: c, pool: RULES.start, stop: 0, main: 0, each: 0, has: [0, 0, 0, 0, 0], crop: 0, lands: 1, linked: 1, total: RULES.start, limit: 0, rate: 0, think: rand(s) * 3 }); s.owner[c] = id; s.troops[c] = 0; };
+  const put = (c: number, nm: string, kind: 'human' | 'ai') => { const id = s.players.length; s.players.push({ id, name: nm, kind, alive: true, capital: c, pool: RULES.start, stop: 0, main: 0, each: 0, has: ZERO(), res: [...RULES.stock], inc: [0, 0, 0], era: 0, up: 0, horse: 0, crop: 0, lands: 1, linked: 1, total: RULES.start, limit: 0, rate: 0, think: rand(s) * 3 }); s.owner[c] = id; s.troops[c] = 0; };
   if (typeof start === 'number') put(start, name, 'human'); else for (const q of start) put(q.c, q.name, 'human'); const used = new Set(s.players.map(p => p.name)), names = NAMES.filter(n => !used.has(n));
   // 서로 멀리 떨어지게 AI 수도를 놓는다
   for (let k = 0; k < foes; k++) {
@@ -89,18 +104,29 @@ export function recall(s: State, o: number, id: number): boolean { const a = s.a
 /** 움직이는 부대의 길을 새로 정한다. path는 지금 있는 칸에서 시작한다 */
 export function reroute(w: World, s: State, o: number, id: number, path: number[]): boolean { const a = s.armies.find(q => q.id === id && q.o === o); if (!a || here(a) !== path[0] || path.length < 2) return false; if (a.fight) a.n *= 1 - RULES.retreat; const same = a.path[a.i + 1] === path[1]; a.path = [...path]; a.i = 0; if (!same) a.p = 0; a.fight = false; a.back = false; return true; }
 const count = (s: State, o: number, k: number) => { let n = 0; s.bld.forEach((b, i) => { if (b === k && s.owner[i] === o) n++; }); return n; };
-export const price = (s: State, o: number, k: number) => Math.round(RULES.cost[k] * (k === 4 ? 1 : 1 + RULES.more * count(s, o, k)));
-/** 지을 수 없으면 까닭을, 지을 수 있으면 빈 글자를 돌려준다 */
+export const price = (s: State, o: number, k: number) => RULES.cost[k].map(n => Math.round(n * (k === 4 ? 1 : 1 + RULES.more * count(s, o, k))));
+/** 모자란 자원을 글로. 넉넉하면 빈 글자 */
+export const lack = (p: Player, c: number[]) => { const l = GOODS.map((g, i) => p.res[i] + 1e-6 < c[i] ? `${g} ${Math.ceil(c[i] - p.res[i])}` : '').filter(q => q); return l.length ? `${l.join(', ')} 모자라` : ''; };
+const pay = (p: Player, c: number[]) => { for (let i = 0; i < 3; i++) p.res[i] -= c[i]; };
+/** 지을 수 없으면 까닭을, 지을 수 있으면 빈 글자를 돌려준다. 자원 때문이면 '모자라'로 끝난다 */
 export function why(w: World, s: State, o: number, c: number, k: number): string {
-  if (s.owner[c] !== o) return '내 땅에만 지을 수 있어'; if (s.players[o].capital === c) return '수도에는 못 지어'; if (s.bld[c]) return '이미 건물이 있어';
-  const m = price(s, o, k); return s.players[o].pool < m ? `병력 ${m}명이 있어야 해` : '';
+  const p = s.players[o]; if (p.era < RULES.need[k]) return `${ERAS[RULES.need[k]]} 시대부터 지을 수 있어`; if (s.owner[c] !== o) return '내 땅에만 지을 수 있어'; if (p.capital === c) return '성채가 있는 칸이야'; if (s.bld[c]) return '이미 건물이 있어'; void w; return lack(p, price(s, o, k));
 }
-export function build(w: World, s: State, o: number, c: number, k: number): boolean { if (s.winner >= 0 || why(w, s, o, c, k)) return false; s.players[o].pool -= price(s, o, k); s.bld[c] = k; s.ready[c] = s.t + RULES.time[k]; s.dirty = true; return true; }
+export function build(w: World, s: State, o: number, c: number, k: number): boolean { if (s.winner >= 0 || why(w, s, o, c, k)) return false; pay(s.players[o], price(s, o, k)); s.bld[c] = k; s.ready[c] = s.t + RULES.time[k]; s.dirty = true; return true; }
+/** 성채를 다음 시대로 올린다 */
+export function whyEra(s: State, o: number): string { const p = s.players[o]; if (p.era >= ERAS.length - 1) return '마지막 시대야'; if (p.up) return '이미 올리는 중이야'; if (p.capital < 0) return '성채가 없어'; return lack(p, RULES.era[p.era + 1]); }
+export function raiseEra(s: State, o: number): boolean { if (s.winner >= 0 || whyEra(s, o)) return false; const p = s.players[o], c = RULES.era[p.era + 1]; pay(p, c); p.up = s.t + c[3] * RULES.hour; return true; }
+/** 금으로 목재(0)나 석재(1)를 산다 */
+export function trade(s: State, o: number, k: number, n: number): boolean { const p = s.players[o]; if (s.winner >= 0 || k !== 0 && k !== 1 || !(n > 0) || p.era < RULES.coin || p.res[2] < n * RULES.buy) return false; p.res[2] -= n * RULES.buy; p.res[k] += n; return true; }
+/** 이기는 데 필요한 땅 */
+export const goalNow = (w: World, t: number) => t <= RULES.late ? w.goal : Math.ceil(w.land * Math.max(RULES.floor, RULES.goal - RULES.fade * (t - RULES.late) / (24 * RULES.hour)));
+/** 예전 규칙으로 저장된 판에 새 값을 채운다 */
+export function mend(s: State) { for (const p of s.players) if (!p.res) { p.res = [...RULES.stock]; p.inc = [0, 0, 0]; p.era = 2; p.up = p.horse = 0; p.has = ZERO(); s.dirty = true; } }
 export function raze(s: State, o: number, c: number): boolean { if (s.owner[c] !== o || !s.bld[c]) return false; if (s.lent[c]) return false; s.players[o].pool += s.troops[c]; s.troops[c] = 0; s.bld[c] = 0; delete s.worn[c]; s.dirty = true; return true; }
 /** 다 지은 성벽이 막고 있는 칸인가 */
 export const walled = (s: State, c: number) => s.bld[c] === 4 && s.owner[c] >= 0 && s.ready[c] <= s.t;
 /** 그 칸까지 도와주러 올 수 있는 내 탑. 병력이 제일 많은 곳, 없으면 -1 */
-export function helper(w: World, s: State, c: number) { let b = -1; for (const t of w.ring(c).keys()) if (t !== c && s.bld[t] === 3 && s.owner[t] === s.owner[c] && s.ready[t] <= s.t && s.troops[t] >= 2 && !s.lent[t] && (b < 0 || s.troops[t] > s.troops[b])) b = t; return b; }
+export function helper(w: World, s: State, c: number) { let b = -1; const R = range(s, s.owner[c]); for (const [t, d] of w.ring(c)) if (d <= R && t !== c && s.bld[t] === 3 && s.owner[t] === s.owner[c] && s.ready[t] <= s.t && s.troops[t] >= 2 && !s.lent[t] && (b < 0 || s.troops[t] > s.troops[b])) b = t; return b; }
 /** 그 칸이 공격받으면 나라 병력에서 나올 인원 */
 export function share(s: State, c: number) { const o = s.owner[c]; if (o < 0) return 0; const p = s.players[o]; return Math.min(p.pool, p.pool / Math.max(1, p.lands) * (s.cut[c] ? RULES.cutHold : 1) + (p.capital === c ? p.pool * RULES.capHold : 0)); }
 /** 쳐들어가면 그 칸에서 만날 인원 */
@@ -114,24 +140,25 @@ export function tally(w: World, s: State) {
   s.owner.forEach((o, i) => { if (o >= 0) { s.players[o].lands++; s.players[o].total += s.troops[i]; s.cut[i] = true; } }); for (const a of s.armies) s.players[a.o].total += a.n;
   for (const p of s.players) {
     if (!p.alive) continue; if (p.capital >= 0 && s.owner[p.capital] === p.id) { const st = [p.capital]; s.cut[p.capital] = false; while (st.length) { const u = st.pop()!; p.linked++; for (const v of w.adj[u]) if (s.owner[v] === p.id && s.cut[v]) { s.cut[v] = false; st.push(v); } } } }
-  s.towers = []; s.camps = []; for (const p of s.players) { p.has = [0, 0, 0, 0, 0]; p.crop = 0; } s.bld.forEach((b, i) => { if (!b || s.owner[i] < 0 || s.ready[i] > s.t) return; if (b === 3) { s.towers.push(i); s.players[s.owner[i]].has[3]++; } else if (!s.cut[i]) { s.players[s.owner[i]].has[b]++; if (b === 1) s.camps.push(i); if (b === 2) s.players[s.owner[i]].crop += RULES.farm[w.t[i]]; } });
+  s.towers = []; s.camps = []; for (const p of s.players) { p.has = ZERO(); p.crop = p.horse = 0; p.inc = [0, 0, 0]; } s.bld.forEach((b, i) => { if (!b || s.owner[i] < 0 || s.ready[i] > s.t) return; if (b === 3) { s.towers.push(i); s.players[s.owner[i]].has[3]++; } else if (!s.cut[i]) { s.players[s.owner[i]].has[b]++; if (b === 1) s.camps.push(i); const p = s.players[s.owner[i]]; if (b === 2) p.crop += RULES.farm[w.t[i]]; if (b === 5) p.inc[2] += RULES.work; if (b === 6) p.inc[0] += RULES.work; if (b === 7) p.inc[1] += RULES.work; } });
+  s.owner.forEach((o, i) => { if (o < 0 || s.cut[i]) return; const p = s.players[o], y = RULES.yield[w.t[i]]; for (let g = 0; g < 3; g++) p.inc[g] += y[g]; if (w.city[i]) p.inc[2] += RULES.town; if (w.horse.has(i)) p.horse++; });
   for (const p of s.players) {
-    if (!p.alive) continue; const k = p.kind === 'ai' ? RULES.level[s.level] : 1; p.limit = Math.floor((RULES.base + RULES.land * (p.linked + p.crop) ** RULES.curve) * k);
+    if (!p.alive) continue; if (p.linked) for (let g = 0; g < 3; g++) p.inc[g] += RULES.keep; if (p.era < RULES.coin) p.inc[2] = 0; const k = p.kind === 'ai' ? RULES.level[s.level] : 1; p.limit = Math.floor((RULES.base + RULES.land * (p.linked + p.crop) ** RULES.curve) * k);
     const room = Math.max(0, Math.min(1, (p.limit - p.total) / p.limit * 2.5)); p.main = p.linked && s.t >= p.stop ? (RULES.growBase * k + p.limit * RULES.grow) * room : 0; p.each = (RULES.camp[0] * k + p.limit * RULES.camp[1]) * room; p.rate = p.main + p.each * p.has[1];
     if (!p.lands && !s.armies.some(a => a.o === p.id)) { p.alive = false; s.ev.push({ t: s.t, type: 'dead', by: -1, vs: p.id, at: -1 }); }
-    if (p.lands >= w.goal && s.winner < 0) { s.winner = p.id; s.ev.push({ t: s.t, type: 'win', by: p.id, vs: -1, at: p.capital }); }
+    if (p.lands >= goalNow(w, s.t) && s.winner < 0) { s.winner = p.id; s.ev.push({ t: s.t, type: 'win', by: p.id, vs: -1, at: p.capital }); }
   }
   const live = s.players.filter(p => p.alive); if (live.length === 1 && s.winner < 0) { s.winner = live[0].id; s.ev.push({ t: s.t, type: 'win', by: live[0].id, vs: -1, at: live[0].capital }); }
 }
 function take(w: World, s: State, c: number, o: number) {
   const was = s.owner[c]; s.owner[c] = o; s.troops[c] = 0; s.dirty = true; if (was < 0) return; const v = s.players[was]; delete s.lent[c]; delete s.worn[c];
   if (v.capital !== c) { s.ev.push({ t: s.t, type: 'lost', by: o, vs: was, at: c }); return; }
-  s.ev.push({ t: s.t, type: 'fall', by: o, vs: was, at: c }); let best = -1, top = -1; for (let i = 0; i < w.n; i++) if (s.owner[i] === was) { const q = (s.bld[i] === 1 ? 20 : 0) + (s.bld[i] === 3 ? s.troops[i] * .05 : 0) + w.adj[i].filter(j => s.owner[j] === was).length + (s.bld[i] === 0 ? .5 : 0); if (q > top) { top = q; best = i; } }
+  const q = s.players[o]; for (let g = 0; g < 3; g++) { const n = v.res[g] * RULES.loot; v.res[g] -= n; q.res[g] += n; } v.up = 0; s.ev.push({ t: s.t, type: 'fall', by: o, vs: was, at: c }); let best = -1, top = -1; for (let i = 0; i < w.n; i++) if (s.owner[i] === was) { const q = (s.bld[i] === 1 ? 20 : 0) + (s.bld[i] === 3 ? s.troops[i] * .05 : 0) + w.adj[i].filter(j => s.owner[j] === was).length + (s.bld[i] === 0 ? .5 : 0); if (q > top) { top = q; best = i; } }
   if (best >= 0 && s.bld[best]) { s.bld[best] = 0; v.pool += s.troops[best]; s.troops[best] = 0; }
   v.capital = best; v.stop = s.t + RULES.pause; if (best >= 0) s.ev.push({ t: s.t, type: 'cap', by: was, vs: -1, at: best });
 }
 /** 지키는 1명을 없애는 데 드는 인원. 주인 없는 땅은 늘 1(험한 땅은 적힌 숫자에 이미 들어 있다). from은 공격이 들어오는 칸 */
-export function guard(w: World, s: State, c: number, from: number) { const k = w.key(c, from), o = s.owner[c]; if (o < 0) return 1; return RULES.guard[w.t[c]] * (w.sea.has(k) ? RULES.seaGuard : w.river.has(k) ? RULES.riverGuard : 1) * (o >= 0 && s.players[o].capital === c ? RULES.capGuard : 1); }
+export function guard(w: World, s: State, c: number, from: number, by = -1) { const k = w.key(c, from), o = s.owner[c]; if (o < 0) return 1; return RULES.guard[w.t[c]] * (w.sea.has(k) ? RULES.seaGuard : w.river.has(k) ? RULES.riverGuard : 1) * (o >= 0 && s.players[o].capital === c ? RULES.capGuard : 1) * (by >= 0 && s.players[by].era >= 3 ? 1 - RULES.iron : 1); }
 /** n명이 m명 지키는 칸(배수 g)을 칠 때 남는 병력. 지면 0 */
 export const after = (n: number, m: number, g = 1) => Math.max(0, n - m * g);
 /** 그 싸움에 걸리는 초 */
@@ -140,9 +167,9 @@ const spell = (n: number, m: number) => { let t = 0, d = m; for (; d > .01 && t 
 export function forecast(w: World, s: State, me: number, q: number[], n: number, see?: (i: number) => boolean) {
   let t = 0, m = n, blind = 0; const guns = s.towers.filter(c => s.owner[c] !== me && s.troops[c] >= 1 && (!see || see(c)));
   for (let k = 1; k < q.length; k++) {
-    const c = q[k], ok = !see || see(c), o = ok ? s.owner[c] : -1; let d = RULES.pace * w.cost(q[k - 1], c) * (o === me ? RULES.own : o >= 0 ? RULES.foe : 1);
-    if (o !== me) { if (!ok) blind++; const g = ok ? hold(w, s, c) : (RULES.wild[0] + RULES.wild[1]) / 2, gd = ok ? guard(w, s, c, q[k - 1]) : 1; let f = 0, in2 = g; if (ok && walled(s, c)) { f = (s.worn[c] ?? RULES.wallHp) / (RULES.chip[0] + m ** RULES.chip[1]); m -= (g * RULES.shot + RULES.bite) * f; in2 = s.troops[c] + share(s, c); if (m < 1) return { t: t + f, left: 0, stop: k, blind }; } if (in2 > 0) { f += spell(m, in2); m = after(m, in2, gd); } d += f; if (o >= 0) m -= Math.max(0, 1 - g * gd); }
-    for (const g of guns) if (w.ring(g).has(q[k - 1])) m -= (RULES.arrow[0] + Math.min(s.troops[g], RULES.arrow[2]) * RULES.arrow[1]) * d;
+    const c = q[k], ok = !see || see(c), o = ok ? s.owner[c] : -1; let d = leg(w, s, me, q[k - 1], c, o);
+    if (o !== me) { if (!ok) blind++; const g = ok ? hold(w, s, c) : (RULES.wild[0] + RULES.wild[1]) / 2, gd = ok ? guard(w, s, c, q[k - 1], me) : 1; let f = 0, in2 = g; if (ok && walled(s, c)) { f = (s.worn[c] ?? tough(s, c)) / (RULES.chip[0] + m ** RULES.chip[1]); m -= (g * RULES.shot + RULES.bite) * f; in2 = s.troops[c] + share(s, c); if (m < 1) return { t: t + f, left: 0, stop: k, blind }; } if (in2 > 0) { f += spell(m, in2); m = after(m, in2, gd); } d += f; if (o >= 0) m -= Math.max(0, 1 - g * gd); }
+    for (const g of guns) if ((w.ring(g).get(q[k - 1]) ?? 9) <= range(s, s.owner[g])) m -= (RULES.arrow[0] + Math.min(s.troops[g], RULES.arrow[2]) * RULES.arrow[1]) * d;
     t += d; if (m < 1) return { t, left: 0, stop: k, blind };
   } return { t, left: m, stop: -1, blind };
 }
@@ -154,31 +181,31 @@ export function step(w: World, s: State, dt: number) {
   // 1. 전투: 한 칸을 노리는 부대들과 그 칸을 지키는 쪽이 서로 깎는다
   const goal = new Map<number, Army[]>(), busy = new Set<number>(), hitWall = new Set<number>();
   for (const a of s.armies) {
-    const to = a.path[a.i + 1], was = a.fight; a.fight = false; if (to === undefined) continue; const v0 = s.owner[to], hitting = v0 >= 0 && v0 !== a.o && a.p >= .45; if (hitting) { if (!s.lent[to]) lend(w, s, to); busy.add(to); if (walled(s, to)) { const e = to; s.worn[e] = (s.worn[e] ?? RULES.wallHp) - (RULES.chip[0] + a.n ** RULES.chip[1]) * dt; hitWall.add(e); if (s.worn[e] <= 0) { delete s.worn[e]; s.bld[e] = 0; s.dirty = true; s.ev.push({ t: s.t, type: 'break', by: a.o, vs: v0, at: e }); home(s, to); lend(w, s, to); } else a.fight = true; } } const foe = s.owner[to] !== a.o && s.troops[to] > .01 || (spot.get(to)?.some(b => b.o !== a.o) ?? false);
+    const to = a.path[a.i + 1], was = a.fight; a.fight = false; if (to === undefined) continue; const v0 = s.owner[to], hitting = v0 >= 0 && v0 !== a.o && a.p >= .45; if (hitting) { if (!s.lent[to]) lend(w, s, to); busy.add(to); if (walled(s, to)) { const e = to; s.worn[e] = (s.worn[e] ?? tough(s, e)) - (RULES.chip[0] + a.n ** RULES.chip[1]) * dt; hitWall.add(e); if (s.worn[e] <= 0) { delete s.worn[e]; s.bld[e] = 0; s.dirty = true; s.ev.push({ t: s.t, type: 'break', by: a.o, vs: v0, at: e }); home(s, to); lend(w, s, to); } else a.fight = true; } } const foe = s.owner[to] !== a.o && s.troops[to] > .01 || (spot.get(to)?.some(b => b.o !== a.o) ?? false);
     if (foe && a.p >= .45) { a.fight = true; goal.has(to) ? goal.get(to)!.push(a) : goal.set(to, [a]); const v = s.owner[to]; if (!was && v >= 0) s.ev.push({ t: s.t, type: 'hit', by: a.o, vs: v, at: to }); }
   }
   const loss = new Map<Army, number>(), hurt = new Map<number, number>(), add = (a: Army, n: number) => loss.set(a, (loss.get(a) ?? 0) + n);
   for (const [c, l] of goal) {
     for (const o of new Set(l.map(a => a.o))) {
       const mine = l.filter(a => a.o === o), home = s.owner[c] !== o ? s.troops[c] : 0, stay = (spot.get(c) ?? []).filter(b => b.o !== o), D = home + stay.reduce((n, b) => n + b.n, 0), A = mine.reduce((n, a) => n + a.n, 0); for (const b of stay) b.held = true; if (D <= 0) continue;
-      const g = mine.reduce((n, a) => n + guard(w, s, c, here(a)) * a.n, 0) / A, up = home > 0 && walled(s, c), hit = Math.min((Math.min(A, D) * RULES.hit + RULES.bite) * dt, D, A / g), out = up ? 0 : hit, back = up ? (D * RULES.shot + RULES.bite) * dt : hit * g;
+      const g = mine.reduce((n, a) => n + guard(w, s, c, here(a), o) * a.n, 0) / A, up = home > 0 && walled(s, c), hit = Math.min((Math.min(A, D) * RULES.hit + RULES.bite) * dt, D, A / g), out = up ? 0 : hit, back = up ? (D * RULES.shot + RULES.bite) * dt : hit * g;
       hurt.set(c, (hurt.get(c) ?? 0) + out * home / D); for (const b of stay) add(b, out * b.n / D); for (const a of mine) add(a, back * a.n / A);
     }
   }
   for (const [c, n] of hurt) s.troops[c] = s.troops[c] - n < .01 ? 0 : s.troops[c] - n; for (const [a, n] of loss) a.n -= n;
-  for (const k in s.lent) if (!busy.has(+k)) home(s, +k); for (const k in s.worn) if (!hitWall.has(+k) && (s.worn[k] += RULES.mendWall * dt) >= RULES.wallHp) delete s.worn[k];
+  for (const k in s.lent) if (!busy.has(+k)) home(s, +k); for (const k in s.worn) if (!hitWall.has(+k) && (s.worn[k] += RULES.mendWall * dt) >= tough(s, +k)) delete s.worn[k];
   // 수비탑: 사거리 안에서 가장 가까운 적 부대를 쏜다. 그 칸의 병력이 많을수록 세다
-  s.shots = []; for (const c of s.towers) { const o = s.owner[c], m = s.troops[c]; if (o < 0 || m < 1) continue; const near = w.ring(c); let b: Army | null = null, d = 99; for (const a of s.armies) { if (a.o === o || a.n < 1) continue; const e = near.get(here(a)); if (e !== undefined && e < d) { d = e; b = a; } } if (b) { b.n -= (RULES.arrow[0] + Math.min(m, RULES.arrow[2]) * RULES.arrow[1]) * dt; s.shots.push([c, b.id]); } }
+  s.shots = []; for (const c of s.towers) { const o = s.owner[c], m = s.troops[c]; if (o < 0 || m < 1) continue; const near = w.ring(c), R = range(s, o); let b: Army | null = null, d = 99; for (const a of s.armies) { if (a.o === o || a.n < 1) continue; const e = near.get(here(a)); if (e !== undefined && e <= R && e < d) { d = e; b = a; } } if (b) { b.n -= (RULES.arrow[0] + Math.min(m, RULES.arrow[2]) * RULES.arrow[1]) * dt; s.shots.push([c, b.id]); } }
   // 2. 이동과 점령
   for (const a of s.armies) {
     if (a.n < 1 || a.fight || a.held) continue; const c = here(a), to = a.path[a.i + 1]; if (to === undefined) { rest(s, a, c); continue; }
-    const o = s.owner[to]; a.p += dt / (RULES.pace * w.cost(c, to) * (o === a.o ? RULES.own : o >= 0 ? RULES.foe : 1)); if (a.p < 1) continue;
+    const o = s.owner[to]; a.p += dt / leg(w, s, a.o, c, to); if (a.p < 1) continue;
     if (o !== a.o) { const pay = o < 0 ? 0 : Math.max(0, 1 - (s.lent[to]?.n ?? 0)); if (a.n <= pay) { rest(s, a, c); continue; } if (s.armies.some(b => b.n >= 1 && b.o !== a.o && here(b) === to) || s.troops[to] > .01) { a.p = .5; continue; } a.n -= pay; take(w, s, to, a.o); }
     a.i++; a.p = 0; if (a.i === a.path.length - 1) rest(s, a, to);
   }
   s.armies = s.armies.filter(a => a.n >= 1);
   // 3. 생산
   if (s.dirty || Math.floor(s.t) !== Math.floor(s.t - dt)) tally(w, s);
-  for (const p of s.players) if (p.alive && p.capital >= 0) p.pool += p.rate / 60 * dt;
+  for (const p of s.players) if (p.alive && p.capital >= 0) { p.pool += p.rate / 60 * dt; for (let g = 0; g < 3; g++) p.res[g] += p.inc[g] / RULES.hour * dt; if (p.up && s.t >= p.up) { p.up = 0; p.era++; s.dirty = true; s.ev.push({ t: s.t, type: 'era', by: p.id, vs: -1, at: p.capital }); } }
   if (s.ev.length > 200) s.ev.splice(0, s.ev.length - 200);
 }

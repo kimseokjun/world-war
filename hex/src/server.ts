@@ -1,5 +1,5 @@
 // 온라인 서버가 받는 요청 처리. 데이터베이스는 q와 tx로만 만지고, 시각은 밖에서 받는다
-import { World, tally } from './engine.js';
+import { World, tally, mend } from './engine.js';
 import { Online, Cmd, DT, HUMANS, open, spot, run, act, peek, leave, adopt, pack } from './online.js';
 type Q = (text: string, args?: unknown[]) => Promise<any[]>;
 export interface Db { q: Q; tx<T>(f: (q: Q) => Promise<T>): Promise<T> }
@@ -7,6 +7,7 @@ export interface Req { a: string; key?: string; name?: string; pw?: string; code
 class No extends Error {}
 const no = (t: string): never => { throw new No(t); }, hexes = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map(x => x.toString(16).padStart(2, '0')).join(''), hash = async (t: string) => hexes(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
 export const SPEEDS = [150, 15], TICKS = 600;
+const wake = (t: string): Online => { const s: Online = JSON.parse(t); mend(s); return s; };
 /** 실제 시각 now까지 게임을 돌린다. 바뀌었으면 참 */
 export function advance(w: World, row: { at_ms: number | string; speed: number }, s: Online, now: number): number { const one = DT * row.speed * 1000, at = Number(row.at_ms), n = Math.max(0, Math.min(TICKS, Math.floor((now - at) / one))); if (n) run(w, s, n); return at + n * one; }
 export async function handle(db: Db, w: World, r: Req, now: number): Promise<object> {
@@ -29,7 +30,7 @@ async function serve(db: Db, w: World, r: Req, now: number): Promise<object> {
   if (r.a === 'enter') return db.tx(async q => {
     const [g] = await q('select id, status, state, speed, at_ms from hex.games where code = $1 for update', [String(r.code ?? '').trim().toUpperCase()]); if (!g) no('그런 초대 코드가 없어'); const l = await q('select u from hex.seats where g = $1', [g.id]); if (l.some(x => String(x.u) === String(me.id))) return g.status === 'open' ? lobby(q, g.id, me.id) : { g: g.id, on: true };
     if (g.status === 'done') no('이미 끝난 판이야'); if (l.length >= HUMANS) no(`${HUMANS}명이 다 찼어`); if (g.status === 'open') { await q('insert into hex.seats(g, u) values ($1, $2)', [g.id, me.id]); return lobby(q, g.id, me.id); }
-    const s: Online = JSON.parse(g.state), at = advance(w, g, s, now), p = adopt(s, me.name); if (p < 0) no('이어받을 나라가 없어'); await q('insert into hex.seats(g, u, p, seen_ms) values ($1, $2, $3, $4)', [g.id, me.id, p, now]); await save(q, g.id, s, at); return { g: g.id, on: true };
+    const s = wake(g.state), at = advance(w, g, s, now), p = adopt(s, me.name); if (p < 0) no('이어받을 나라가 없어'); await q('insert into hex.seats(g, u, p, seen_ms) values ($1, $2, $3, $4)', [g.id, me.id, p, now]); await save(q, g.id, s, at); return { g: g.id, on: true };
   });
   const gid = Number(r.g); if (!Number.isInteger(gid)) no('판을 골라줘');
   if (r.a === 'lobby') return lobby(db.q, gid, me.id);
@@ -45,7 +46,7 @@ async function serve(db: Db, w: World, r: Req, now: number): Promise<object> {
       }
       return lobby(q, gid, me.id);
     }
-    const s: Online = JSON.parse(g.state), was = Number(g.at_ms), at = g.status === 'on' ? advance(w, g, s, now) : was; let why = '';
+    const s = wake(g.state), was = Number(g.at_ms), at = g.status === 'on' ? advance(w, g, s, now) : was; let why = '';
     if (r.a === 'quit') { leave(s, seat.p); await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]); await save(q, gid, s, at); return {}; }
     if (r.a === 'do') { why = act(w, s, seat.p, r.cmd ?? { k: '' }); tally(w, s); } else if (r.a !== 'view') no('모르는 요청이야');
     const view = peek(w, s, seat.p), seen = Number(seat.seen_ms); if (at !== was || r.a === 'do') await save(q, gid, s, at); await q('update hex.seats set seen_ms = $3 where g = $1 and u = $2', [gid, me.id, now]);
@@ -55,4 +56,4 @@ async function serve(db: Db, w: World, r: Req, now: number): Promise<object> {
 async function save(q: Q, id: number, s: Online, at: number) { await q("update hex.games set state = $2, at_ms = $3, status = case when $4 then 'done' else 'on' end, done = case when $4 then coalesce(done, now()) end where id = $1", [id, pack(s), at, s.winner >= 0]); }
 async function lobby(q: Q, id: number, u: number) { const [g] = await q('select id, code, status, speed, host = $2 as mine from hex.games where id = $1', [id, u]), l = await q('select u.name, s.c, s.u = $2 as me from hex.seats s join hex.users u on u.id = s.u where s.g = $1 order by s.u', [id, u]); if (!g || !l.some(x => x.me)) no('들어가 있지 않은 판이야'); return { g: g.id, on: g.status !== 'open', code: g.code, speed: g.speed, mine: g.mine, people: l }; }
 /** 아무도 안 들어와도 판을 앞으로 돌린다 */
-export async function tick(db: Db, w: World, now: number) { const l = await db.q("select id from hex.games where status = 'on'"); let n = 0; for (const { id } of l) await db.tx(async q => { const [g] = await q("select id, speed, at_ms, state from hex.games where id = $1 and status = 'on' for update skip locked", [id]); if (!g) return; const s: Online = JSON.parse(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms)) { await save(q, id, s, at); n++; } }); return { ok: true, n }; }
+export async function tick(db: Db, w: World, now: number) { const l = await db.q("select id from hex.games where status = 'on'"); let n = 0; for (const { id } of l) await db.tx(async q => { const [g] = await q("select id, speed, at_ms, state from hex.games where id = $1 and status = 'on' for update skip locked", [id]); if (!g) return; const s = wake(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms)) { await save(q, id, s, at); n++; } }); return { ok: true, n }; }

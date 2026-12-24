@@ -1,10 +1,11 @@
 // 온라인 서버가 받는 요청 처리. 데이터베이스는 q와 tx로만 만지고, 시각은 밖에서 받는다
-import { tally } from './engine.js';
+import { tally, mend } from './engine.js';
 import { DT, HUMANS, open, spot, run, act, peek, leave, adopt, pack } from './online.js';
 class No extends Error {
 }
 const no = (t) => { throw new No(t); }, hexes = (b) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''), hash = async (t) => hexes(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
 export const SPEEDS = [150, 15], TICKS = 600;
+const wake = (t) => { const s = JSON.parse(t); mend(s); return s; };
 /** 실제 시각 now까지 게임을 돌린다. 바뀌었으면 참 */
 export function advance(w, row, s, now) { const one = DT * row.speed * 1000, at = Number(row.at_ms), n = Math.max(0, Math.min(TICKS, Math.floor((now - at) / one))); if (n)
     run(w, s, n); return at + n * one; }
@@ -89,7 +90,7 @@ async function serve(db, w, r, now) {
                 await q('insert into hex.seats(g, u) values ($1, $2)', [g.id, me.id]);
                 return lobby(q, g.id, me.id);
             }
-            const s = JSON.parse(g.state), at = advance(w, g, s, now), p = adopt(s, me.name);
+            const s = wake(g.state), at = advance(w, g, s, now), p = adopt(s, me.name);
             if (p < 0)
                 no('이어받을 나라가 없어');
             await q('insert into hex.seats(g, u, p, seen_ms) values ($1, $2, $3, $4)', [g.id, me.id, p, now]);
@@ -140,7 +141,7 @@ async function serve(db, w, r, now) {
             }
             return lobby(q, gid, me.id);
         }
-        const s = JSON.parse(g.state), was = Number(g.at_ms), at = g.status === 'on' ? advance(w, g, s, now) : was;
+        const s = wake(g.state), was = Number(g.at_ms), at = g.status === 'on' ? advance(w, g, s, now) : was;
         let why = '';
         if (r.a === 'quit') {
             leave(s, seat.p);
@@ -167,7 +168,7 @@ async function lobby(q, id, u) { const [g] = await q('select id, code, status, s
 /** 아무도 안 들어와도 판을 앞으로 돌린다 */
 export async function tick(db, w, now) { const l = await db.q("select id from hex.games where status = 'on'"); let n = 0; for (const { id } of l)
     await db.tx(async (q) => { const [g] = await q("select id, speed, at_ms, state from hex.games where id = $1 and status = 'on' for update skip locked", [id]); if (!g)
-        return; const s = JSON.parse(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms)) {
+        return; const s = wake(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms)) {
         await save(q, id, s, at);
         n++;
     } }); return { ok: true, n }; }

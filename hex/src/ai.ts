@@ -1,4 +1,4 @@
-import { World, State, RULES, rand, route, send, here, forecast, build, why, price, bases, hold, empty, walled } from './engine.js';
+import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w: World, s: State, dt: number) { let done = false; for (const p of s.players) if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) { p.think = EVERY[s.level] * (.8 + rand(s) * .4); think(w, s, p.id); done = true; } }
 /** 한 나라가 한 번 생각한다: 막기, 짓기, 빈 땅 먹기, 이웃 치기 */
@@ -9,15 +9,18 @@ export function think(w: World, s: State, me: number) {
   // 1. 깊이 들어온 적 부대를 길에서 막는다
   const foe = s.armies.filter(a => a.o !== me && a.n > 15 && mine(a.path[a.i + 1] ?? -1)).sort((a, b) => b.n - a.n)[0];
   if (foe && p.pool > foe.n * 1.1 && !s.armies.some(a => a.o === me && a.path[a.path.length - 1] === here(foe))) { const c = from(here(foe)), at = here(foe); if (c !== at) { const q = route(w, c, at, mine); if (q && q.length < 22 && send(w, s, me, q, foe.n * 1.3 + 15)) free = p.pool - keep; } }
-  // 2. 짓기. 후방엔 농장, 앞쪽엔 막사와 탑, 탑 앞엔 성벽
-  if (rand(s) < .5 && free > 20) {
+  // 2. 성채를 올리고 짓는다. 후방엔 농장과 생산 건물, 앞쪽엔 막사와 탑, 탑 앞엔 성벽
+  const next = RULES.era[p.era + 1]; if (next && !p.up) { if (!whyEra(s, me)) raiseEra(s, me); else if (p.era >= RULES.coin && rand(s) < .3) for (const k of [0, 1]) { const n = next[k] - p.res[k], spare = p.res[2] - next[2]; if (n > 0 && spare > 20 && p.inc[2] > p.inc[k]) trade(s, me, k, Math.min(n, spare / 2 / RULES.buy)); } }
+  const saving = next && !p.up && next.slice(0, 3).every((n, k) => p.res[k] >= n * .55);
+  if (rand(s) < .5 && !(saving && rand(s) < .8)) {
     const pick = (ok: (i: number) => number) => { let b = -1, t = 0; for (let k = 0; k < 60; k++) { const i = Math.floor(rand(s) * w.n); if (!mine(i) || s.cut[i] || s.bld[i] || i === p.capital) continue; const v = ok(i); if (v > t) { t = v; b = i; } } return b; };
-    const put = (k: number, per: number, x: number, ok: (i: number) => number) => { if (p.has[k] >= p.lands / per || free < price(s, me, k) * x) return false; const c = pick(ok); return c >= 0 && !why(w, s, me, c, k) && build(w, s, me, c, k); };
-    const edge = (i: number) => w.near[i].filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j)).length;
-    if (put(2, 40, 1.6, i => edge(i) ? 0 : RULES.farm[w.t[i]] + rand(s)) || put(1, 80, 1.6, i => edge(i) ? 0 : Math.min(...base.map(c => dist(w, c, i)))) || foesNear.length && put(3, 45, 1.6, i => edge(i) && ![...w.ring(i).keys()].some(j => s.bld[j] === 3 && mine(j)) ? 1 + rand(s) : 0)) free = p.pool - keep;
-    else if (s.towers.length) { const t = s.towers.filter(mine), c = t[Math.floor(rand(s) * t.length)]; if (c !== undefined) {
-      const l = [...w.ring(c)].filter(([i, d]) => d && d < 3 && mine(i) && !s.bld[i] && i !== p.capital && edge(i)).slice(0, 2); for (const [i] of l) if (p.has[4] < p.has[3] * 4 && free > RULES.cost[4] * 3 && build(w, s, me, i, 4)) free -= RULES.cost[4];
-      const front = [...w.ring(c).keys()].some(edge), want = front ? p.limit * .25 / Math.max(3, t.length) : 0; if (s.troops[c] > want * 1.6 + 5) { empty(s, me, c); free = p.pool - keep; } if (want > 5 && s.troops[c] < want * .6 && free > want && !s.armies.some(a => a.o === me && a.path[a.path.length - 1] === c)) { const q = route(w, from(c), c, mine); if (q && send(w, s, me, q, want - s.troops[c])) free = p.pool - keep; } } }
+    const edge = (i: number) => w.near[i].filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j)).length, back = (i: number) => edge(i) ? 0 : 1 + rand(s), front = (i: number) => edge(i) && ![...w.ring(i)].some(([j, d]) => d <= 3 && s.bld[j] === 3 && mine(j)) ? 1 + rand(s) : 0;
+    const l: [number, number, (i: number) => number][] = [[6, 30, back], [7, 30, back], [2, 40, i => edge(i) ? 0 : RULES.farm[w.t[i]] + rand(s)], [5, 30, back], [1, 80, i => edge(i) ? 0 : Math.min(...base.map(c => dist(w, c, i)))]]; if (foesNear.length) l.push([3, 45, front]);
+    const todo = l.filter(([k, per]) => p.era >= RULES.need[k] && p.has[k] < p.lands / per + (k > 4 ? 1 : 0)).sort(() => rand(s) - .5)[0]; if (todo) { const [k, , ok] = todo, c = pick(ok); if (c >= 0 && !why(w, s, me, c, k)) build(w, s, me, c, k); }
+    if (s.towers.length) { const t = s.towers.filter(mine), c = t[Math.floor(rand(s) * t.length)]; if (c !== undefined) {
+      const l = [...w.ring(c)].filter(([i, d]) => d && d < 3 && mine(i) && !s.bld[i] && i !== p.capital && edge(i)).slice(0, 2); for (const [i] of l) if (p.has[4] < p.has[3] * 4) build(w, s, me, i, 4);
+      const near = [...w.ring(c)].some(([i, d]) => d <= 3 && edge(i)), want = near ? p.limit * .25 / Math.max(3, t.length) : 0; if (s.troops[c] > want * 1.6 + 5) { empty(s, me, c); free = p.pool - keep; }
+      if (want > 5 && s.troops[c] < want * .6 && free > want && !s.armies.some(a => a.o === me && a.path[a.path.length - 1] === c)) { const q = route(w, from(c), c, mine); if (q && send(w, s, me, q, want - s.troops[c])) free = p.pool - keep; } } }
   }
   // 3. 빈 땅
   for (let k = 0; k < 3 && free >= 14; k++) {
@@ -41,6 +44,6 @@ function spread(w: World, s: State, me: number, c: number, busy: Set<number>, wa
   const ok = (v: number) => s.owner[v] === want && !busy.has(v) && (siege || !walled(s, v) && s.bld[v] !== 3), prev = new Map<number, number>([[c, -1]]); let front = [c], hit = -1;
   for (let d = 0; d < reach && hit < 0 && front.length; d++) { const nx: number[] = []; for (const u of front) for (const v of w.adj[u]) { if (prev.has(v)) continue; if (s.owner[v] === me) { prev.set(v, u); nx.push(v); } else if (ok(v) && (d > 6 || !w.sea.has(w.key(u, v)))) { prev.set(v, u); hit = v; break; } } front = nx; }
   if (hit < 0) return null; const q = [hit]; let k = hit; while ((k = prev.get(k)!) >= 0) q.push(k); q.reverse(); const len = want < 0 ? 9 + Math.floor(rand(s) * 7) : 10;
-  for (let i = 1; i < len; i++) { const u = q[q.length - 1], l = w.adj[u].filter(v => ok(v) && !q.includes(v)).map(v => ({ v, k: w.adj[v].filter(j => s.owner[j] === me || q.includes(j)).length - w.cost(u, v) * .8 - (want < 0 ? s.troops[v] * .12 : 0) + rand(s) * .8 })); if (!l.length) break; q.push(l.sort((a, b) => b.k - a.k)[0].v); }
+  for (let i = 1; i < len; i++) { const u = q[q.length - 1], l = w.adj[u].filter(v => ok(v) && !q.includes(v)).map(v => ({ v, k: w.adj[v].filter(j => s.owner[j] === me || q.includes(j)).length - w.cost(u, v) * .8 - (want < 0 ? s.troops[v] * .12 : 0) + (w.horse.has(v) ? 2 : 0) + rand(s) * .8 })); if (!l.length) break; q.push(l.sort((a, b) => b.k - a.k)[0].v); }
   return q;
 }
