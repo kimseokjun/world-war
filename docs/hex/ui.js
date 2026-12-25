@@ -404,7 +404,8 @@ $('net').addEventListener('click', async (e) => {
 });
 async function join(g) { room = null; clear(); net = null; await pull(true, g); if (!net)
     return; coach = 9; document.body.classList.remove('title', 'net'); document.body.classList.add('live'); running = true; touched = performance.now(); if (jail().capital >= 0)
-    centre(jail().capital, small() ? 1.15 : 1.5); board(); }
+    centre(jail().capital, small() ? 1.15 : 1.5); board(); if (S && (S.winner >= 0 || !jail().alive))
+    over(); }
 setInterval(async () => { if (net && S && S.winner < 0) {
     if (performance.now() - net.got > often())
         pull();
