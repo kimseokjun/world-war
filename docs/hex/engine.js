@@ -302,15 +302,32 @@ export function trade(s, o, k, n) { const p = s.players[o]; if (s.winner >= 0 ||
 /** 이기는 데 필요한 땅 */
 export const goalNow = (w, t) => t <= RULES.late ? w.goal : Math.ceil(w.land * Math.max(RULES.floor, RULES.goal - RULES.fade * (t - RULES.late) / (24 * RULES.hour)));
 /** 예전 규칙으로 저장된 판에 새 값을 채운다 */
-export function mend(s) { for (const p of s.players)
-    if (!p.res) {
-        p.res = [...RULES.stock];
-        p.inc = [0, 0, 0];
-        p.era = 2;
-        p.up = p.horse = 0;
-        p.has = ZERO();
+export function mend(s) {
+    // 난이도가 빠진 채 시작한 온라인 판: AI의 병력을 처음 값으로 되살린다
+    if (!(s.level >= 0 && s.level < RULES.level.length)) {
+        s.level = 1;
         s.dirty = true;
-    } }
+    }
+    for (const p of s.players)
+        if (!Number.isFinite(p.pool ?? NaN)) {
+            p.pool = RULES.start;
+            p.think = 0;
+            p.limit = p.rate = p.main = p.each = p.total = 0;
+            s.dirty = true;
+        }
+    s.troops.forEach((n, i) => { if (n === null || !Number.isFinite(n))
+        s.troops[i] = 0; });
+    s.armies = s.armies.filter(a => Number.isFinite(a.n ?? NaN));
+    for (const p of s.players)
+        if (!p.res) {
+            p.res = [...RULES.stock];
+            p.inc = [0, 0, 0];
+            p.era = 2;
+            p.up = p.horse = 0;
+            p.has = ZERO();
+            s.dirty = true;
+        }
+}
 export function raze(s, o, c) { if (s.owner[c] !== o || !s.bld[c])
     return false; if (s.lent[c])
     return false; s.players[o].pool += s.troops[c]; s.troops[c] = 0; s.bld[c] = 0; delete s.worn[c]; s.dirty = true; return true; }

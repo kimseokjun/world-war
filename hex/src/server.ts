@@ -35,7 +35,7 @@ async function serve(db: Db, w: World, r: Req, now: number): Promise<object> {
   const gid = Number(r.g); if (!Number.isInteger(gid)) no('판을 골라줘');
   if (r.a === 'lobby') return lobby(db.q, gid, me.id);
   return db.tx(async q => {
-    const [g] = await q('select id, code, host, status, speed, at_ms, state from hex.games where id = $1 for update', [gid]), [seat] = await q('select p, c, seen_ms from hex.seats where g = $1 and u = $2', [gid, me.id]); if (!g || !seat) no('들어가 있지 않은 판이야');
+    const [g] = await q('select id, code, host, status, speed, level, at_ms, state from hex.games where id = $1 for update', [gid]), [seat] = await q('select p, c, seen_ms from hex.seats where g = $1 and u = $2', [gid, me.id]); if (!g || !seat) no('들어가 있지 않은 판이야');
     if (g.status === 'open') {
       if (r.a === 'pick') { const l = await q('select c from hex.seats where g = $1 and u <> $2 and c >= 0', [gid, me.id]), e = spot(w, r.c, l.map(x => x.c)); if (e) no(e); await q('update hex.seats set c = $3 where g = $1 and u = $2', [gid, me.id, r.c]); return lobby(q, gid, me.id); }
       if (r.a === 'quit') { if (String(g.host) === String(me.id)) await q('delete from hex.games where id = $1', [gid]); else await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]); return {}; }

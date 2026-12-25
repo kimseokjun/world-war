@@ -103,7 +103,7 @@ async function serve(db, w, r, now) {
     if (r.a === 'lobby')
         return lobby(db.q, gid, me.id);
     return db.tx(async (q) => {
-        const [g] = await q('select id, code, host, status, speed, at_ms, state from hex.games where id = $1 for update', [gid]), [seat] = await q('select p, c, seen_ms from hex.seats where g = $1 and u = $2', [gid, me.id]);
+        const [g] = await q('select id, code, host, status, speed, level, at_ms, state from hex.games where id = $1 for update', [gid]), [seat] = await q('select p, c, seen_ms from hex.seats where g = $1 and u = $2', [gid, me.id]);
         if (!g || !seat)
             no('들어가 있지 않은 판이야');
         if (g.status === 'open') {
