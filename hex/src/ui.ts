@@ -1,4 +1,4 @@
-import { World, State, Army, MapData, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, build, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend } from './engine.js';
+import { World, State, Army, MapData, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, build, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, Peek, Cmd, News } from './online.js';
@@ -20,14 +20,14 @@ const memo = new Map<string, string>(), paint = (k: string, f: () => string) => 
 /* ---------- 지도 그리기 ---------- */
 let marks = { path: [] as number[], sel: -1, near: [] as number[] };
 function render(now: number) {
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); const r = R0() * cam.z, fog = !!S, path = draw ?? way;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); const r = R0() * cam.z, fog = !!S, path = draw ?? ways.flat();
   const tip = draw ? draw[draw.length - 1] : -1; marks = { path: path && path.length > 1 ? path : [], sel: S ? sel : pickAt, near: S && tip >= 0 ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
   view.draw(S, cam, fog, seen, marks, now / 1000); const on = (x: number, y: number) => x > -60 && x < W + 60 && y > -60 && y < H + 60;
   g.strokeStyle = '#fff8'; g.lineWidth = Math.max(1.5, r * .05); g.setLineDash([Math.max(4, r * .2), Math.max(4, r * .2)]); for (const [a, b] of w.d.sea) if (!fog || seen.has(a) || seen.has(b)) { g.beginPath(); g.moveTo(...pt(a)); g.lineTo(...pt(b)); g.stroke(); } g.setLineDash([]);
   const font = (n: number, b = 700) => g.font = `${b} ${n}px "IBM Plex Sans KR",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; const box: [number, number, number, number][] = [], fit = (x: number, y: number, a: number, b: number) => { if (box.some(q => Math.abs(q[0] - x) < (q[2] + a) / 2 && Math.abs(q[1] - y) < (q[3] + b) / 2)) return false; box.push([x, y, a, b]); return true; };
   if (S) {
     for (const a of S.armies) if (a.o === 0) line(a.path.slice(a.i), a.id === selArmy ? '#ffd23f' : '#ffffffcc', r, a);
-    if (path && path.length > 1) line(path, '#f4ffd8', r);
+    for (const l of draw ? [draw] : ways) if (l.length > 1) line(l, '#f4ffd8', r);
     works(r, on, now);
     for (const p of S.players) if (p.alive && p.capital >= 0 && seen.has(p.capital)) { const [x, y] = pt(p.capital, 16 * Math.min(1.7, Math.max(1, 1.15 / cam.z))); if (on(x, y)) star(x, y - 9, Math.max(7, Math.min(13, r * .2))); }
     for (const a of S.armies) { if (a.o !== 0 && !seen.has(here(a))) continue; const [x, y] = spot(a); if (!on(x, y)) continue; token(a, x, y, r, now); const q = Math.max(26, Math.min(48, r * .6)); box.push([x, y, q, q * .7]); }
@@ -103,7 +103,7 @@ function board() {
   const per1 = net ? 1 : RULES.hour ? 60 / RULES.hour : 1; put('goods', GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `<span class="g${k}"><i></i>${g} <b>${num(p.res[k])}</b> <small>+${num(p.inc[k] * per1)}</small></span>`).join('')); put('cit', `${ERAS[p.era]}${p.up ? ` <small>${wait(Math.max(0, p.up - S.t))} 뒤 ${ERAS[p.era + 1]}</small>` : ''}`); $('cit').classList.toggle('go', !whyEra(S, 0)); if ($<HTMLDialogElement>('castle').open) castle();
   const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands); put('rankT', small() ? '나라 순위' : `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`); put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 5 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : ''));
   const st = S.towers.filter(i => S!.owner[i] === 0).sort((a, b) => S!.troops[b] - S!.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
-  put('mineL', (ar.map(a => `<button data-m="${a.id}" class="mv" aria-pressed="${selArmy === a.id}"><span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S!.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}"><span>탑 · ${w.place(i)}</span><b>${num(S!.troops[i])}</b>${S!.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + (net?.view.orders ?? []).map(q => `<button data-x="${q.id}"><span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q! * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '자원 모이면' : wait(q.at! - S!.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
+  put('mineL', (ar.map(a => `<button data-m="${a.id}" class="mv" aria-pressed="${selArmy === a.id}"><span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S!.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '머무는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}"><span>탑 · ${w.place(i)}</span><b>${num(S!.troops[i])}</b>${S!.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + (net?.view.orders ?? []).map(q => `<button data-x="${q.id}"><span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q! * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '자원 모이면' : wait(q.at! - S!.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
   put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S!.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join('')); $('near').hidden = !net?.view.near.length;
   $('pause').textContent = running ? '멈춤' : '계속'; dockView();
 }
@@ -115,23 +115,26 @@ function castle() {
 const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 1시간마다 10씩 나와', '목재가 1시간마다 10씩 나와', '석재가 1시간마다 10씩 나와'];
 const cost2 = (c: number[]) => c.map((n, k) => n ? `${GOODS[k]} ${num(n)}` : '').filter(q => q).join(', ');
 function dockView() {
-  if (!S) return; const p = S.players[0], a = S.armies.find(q => q.id === selArmy); if (!a) selArmy = -1; if (sel >= 0 && S.owner[sel] !== 0) sel = -1; if (way && S.owner[way[0]] !== 0) way = null;
-  const src = a ? a.n : p.pool * ratio, path = draw && draw.length > 1 ? draw : way, b = sel >= 0 ? S.bld[sel] : 0; let h = '';
+  if (!S) return; const p = S.players[0], a = S.armies.find(q => q.id === selArmy); if (!a) selArmy = -1; if (sel >= 0 && S.owner[sel] !== 0) sel = -1; ways = ways.filter(l => S!.owner[l[0]] === 0 || a); if (a) ways = ways.map(l => l[0] === here(a) ? l : fast(here(a), l[l.length - 1]) ?? []).filter(l => l.length > 1); const way = ways.length > 0;
+  const lines = draw && draw.length > 1 ? [draw] : ways, src = Math.floor((a ? a.n : p.pool) * ratio / Math.max(1, lines.length)), path = lines[0], b = sel >= 0 ? S.bld[sel] : 0; let h = '';
   if (mode2) h = `<b>${BUILD[mode2]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>${net ? '. 모자라면 예약돼' : ''}<br><small>${net ? INFO[mode2] : INFO[mode2].replace('1시간마다 10씩', '1분마다 25씩')}</small>`; else if (menu) h = '무엇을 지을까? 한 칸에 하나만 지을 수 있어';
-  else if (path) { const q = forecast(w, S, 0, path, src, i => seen.has(i)), e = path[path.length - 1], mine = S.owner[e] === 0; h = `<b>${num(src)}명</b> ${path.length - 1}칸 · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine ? S.bld[e] === 3 ? '. 탑에 들어가' : '. 나라 병력으로 돌아와' : ''}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳을 누르면 길이 이어져</small>' : ''}`; }
-  else if (a) h = `<b>${num(a.n)}명</b> 이동 중. 갈 곳을 누르면 길을 바꿔`;
+  else if (lines.length && src < 1) h = `보낼 병력이 없어${a ? '' : '. 나가 있는 부대를 누르면 그 부대를 움직일 수 있어'}`;
+  else if (lines.length > 1) { const f = lines.map(l => ({ l, q: forecast(w, S!, 0, l, src, i => seen.has(i)) })), bad = f.filter(x => x.q.stop > 0); h = `<b>${lines.length}곳으로 ${num(src)}명씩</b> · 제일 먼 곳 약 ${wait(Math.max(...f.map(x => x.q.t)))}${bad.length ? `<br><em>${bad.slice(0, 2).map(x => w.place(x.l[x.l.length - 1])).join(', ')}${bad.length > 2 ? ` 등 ${bad.length}곳` : ''}에서는 전멸할 것 같아</em>` : ''}<br><small>같은 곳을 다시 누르면 빠져</small>`; }
+  else if (path) { const q = forecast(w, S, 0, path, src, i => seen.has(i)), e = path[path.length - 1], mine = S.owner[e] === 0; h = `<b>${num(src)}명</b> ${path.length - 1}칸 · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`; }
+  else if (a) h = `<b>${w.place(here(a))}</b> 부대 <b>${num(a.n)}명</b> · ${a.fight || a.held ? '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '이 칸과 옆 6칸을 지켜' : '이동 중'}<br><small>갈 곳을 누르면 움직여. 비율을 낮추면 일부만 보내</small>`;
   else if (sel >= 0) { const k = sel === p.capital ? '성채' : b ? BUILD[b] : '빈 땅', n = share(S, sel); h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>쳐들어오면 ${num(n + S.troops[sel])}명이 지켜${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`; }
-  else if (coach < 1 && running) h = '<b>수도(★)에서 옆 땅으로 끌어봐.</b> 갈 곳을 눌러도 돼. 아래에서 보낼 비율을 골라'; else if (coach === 1 && S.t < 150) h = '여러 줄로 나눠 보내면 빨리 넓어져. <b>건설</b>에서 벌목장과 채석장부터 지어봐'; else if (coach === 2 && S.t < 400 && !p.era && !p.up) h = '자원이 모이면 위에 있는 <b>구석기</b>를 눌러서 성채를 올려봐. 새 시대가 열려';
+  else if (coach < 1 && running) h = '<b>수도(★)에서 옆 땅으로 끌어봐.</b> 갈 곳을 눌러도 돼. 아래에서 보낼 비율을 골라'; else if (coach === 1 && S.t < 150) h = '갈 곳을 여러 군데 누르면 나눠서 한 번에 보내. 도착한 부대를 누르면 거기서 또 움직일 수 있어. <b>건설</b>에서 벌목장과 채석장부터 지어봐'; else if (coach === 2 && S.t < 400 && !p.era && !p.up) h = '자원이 모이면 위에 있는 <b>구석기</b>를 눌러서 성채를 올려봐. 새 시대가 열려';
   put('hint', h); $('hint').hidden = !h; const show = (id: string, on: boolean) => $(id).hidden = !on, calm = !menu && !mode2;
-  show('ratio', calm && !a); document.querySelectorAll<HTMLElement>('#ratio button').forEach(q => q.setAttribute('aria-pressed', String(+q.dataset.q! === ratio)));
-  if (!way) late = false; show('go', calm && !!way && !draw && !late); show('late', calm && !!net && !!way && !draw && !late); show('hours', calm && late);  show('back', calm && !!a && !a.back); show('put', calm && !way && !a && b === 3 && S.ready[sel] <= S.t); show('pull', calm && !way && !a && b === 3 && S.troops[sel] >= 1); show('raze', calm && !way && !a && b > 0); show('open', calm && !way && !a && !b && sel !== p.capital); show('toCit', calm && !way && !a && sel === p.capital); show('kinds', !calm); show('none', !calm || sel >= 0 || !!a || !!way);
+  show('ratio', calm); document.querySelectorAll<HTMLElement>('#ratio button').forEach(q => q.setAttribute('aria-pressed', String(+q.dataset.q! === ratio)));
+  if (!way || a) late = false; show('go', calm && !!way && !draw && !late); show('late', calm && !!net && !a && !!way && !draw && !late); show('hours', calm && late);  show('back', calm && !!a && !a.back && !way); show('put', calm && !way && !a && sel >= 0 && !isBase(S, 0, sel) && (b !== 3 || S.ready[sel] <= S.t)); $('put').textContent = b === 3 ? '병력 넣기' : '부대 보내기'; show('pull', calm && !way && !a && b === 3 && S.troops[sel] >= 1); show('raze', calm && !way && !a && b > 0); show('open', calm && !way && !a && !b && sel !== p.capital); show('toCit', calm && !way && !a && sel === p.capital); show('kinds', !calm); show('none', !calm || sel >= 0 || !!a || !!way);
   document.querySelectorAll<HTMLButtonElement>('#kinds button').forEach(q => { const k = +q.dataset.k!, m = price(S!, 0, k), no = p.era < RULES.need[k]; q.querySelector('small')!.textContent = no ? ERAS[RULES.need[k]] + '부터' : m.map((n, g) => n ? GOODS[g][0] + num(n) : '').filter(x => x).join(' '); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !!lack(p, m)); });
   $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
 /** 옆 칸에서 쳐들어가 뺏을 때 잃는 인원 */
 const cost = (c: number) => { const l = w.adj[c].filter(j => S!.owner[j] !== S!.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, hold(w, S!, c) * Math.min(...a.map(j => guard(w, S!, c, j))))); };
-let way: number[] | null = null;
-const clear = () => { late = false; sel = selArmy = -1; draw = way = null; mode2 = 0; menu = false; };
+/** 한 번에 보낼 곳마다의 길. 처음 칸은 모두 막사나 수도, 또는 고른 부대가 있는 칸 */
+let ways: number[][] = [];
+const clear = () => { late = false; sel = selArmy = -1; draw = null; ways = []; mode2 = 0; menu = false; };
 /** 그 칸에 고른 건물을 짓는다 */
 function place(c: number, quiet = false) { if (!S || c < 0 || !mode2) return; if (net) { if (asked.has(c)) return; const e = why(w, S, 0, c, mode2); if (e && !e.endsWith('모자라')) { if (!quiet) say(e, 'b'); return; } asked.add(c); order({ k: 'build', c, b: mode2 }); return; } const e = why(w, S, 0, c, mode2); if (e) { if (!quiet) say(e, 'b'); return; } build(w, S, 0, c, mode2); coach = Math.max(coach, 2); view.stale(); dirty = true; }
 /** c로 가는 제일 가까운 수도나 막사에서 떠나는 길 */
@@ -156,9 +159,20 @@ function centre(i: number, z = cam.z) { cam.x = w.x[i]; cam.y = w.y[i]; cam.z = 
 /** 지금 고른 병력으로 to까지 길을 이어 그린다 */
 function extend(to: number) { if (!draw || to < 0 || w.t[to] === 2) return; const e = draw[draw.length - 1]; if (to === e) return; const k = draw.indexOf(to); if (k >= 0) { draw.length = k + 1; return; } if (w.adj[e].includes(to)) { draw.push(to); return; } const q = fast(e, to); if (q && q.length < 16) for (const i of q.slice(1)) { const j = draw.indexOf(i); if (j >= 0) draw.length = j + 1; else draw.push(i); } }
 const fast = (a: number, b: number) => route(w, a, b, undefined, i => { const o = seen.has(i) ? S!.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 ? .6 + S!.troops[i] * .03 + (S!.bld[i] === 4 ? 8 : 0) : 0; });
-function go(path: number[]) {
-  if (!S || path.length < 2) return; if (net) { if (selArmy >= 0) order({ k: 'reroute', id: selArmy, path }); else { const n = Math.floor(S.players[0].pool * ratio); if (n < 1) say('보낼 병력이 없어', 'b'); else order({ k: 'send', path, n }); } way = null; sel = selArmy = -1; dirty = true; return; } if (selArmy >= 0) { if (reroute(w, S, 0, selArmy, path)) say('길을 바꿨어'); selArmy = -1; return; }
-  if (send(w, S, 0, path, S.players[0].pool * ratio)) { coach = Math.max(coach, 1); if (S.armies.filter(a => a.o === 0).length > 2) coach = 2; } else say('보낼 병력이 없어', 'b'); way = null; sel = -1; dirty = true;
+/** 길마다 똑같이 나눠서 보낸다. 부대를 골랐으면 그 부대에서, 아니면 나라 병력에서 */
+function go(list: number[][]) {
+  if (!S || !list.length) return; const a = S.armies.find(q => q.id === selArmy), all = a ? a.n : S.players[0].pool, n = Math.floor(all * ratio / list.length), whole = !!a && list.length === 1 && ratio === 1;
+  if (n < 1) say(list.length > 1 ? '나눠 보내기엔 병력이 모자라' : '보낼 병력이 없어', 'b');
+  else if (net) { const l: Cmd[] = list.map(path => whole ? { k: 'reroute', id: a!.id, path } : a ? { k: 'split', id: a.id, path, n } : { k: 'send', path, n }); order(l.length > 1 ? { k: 'many', list: l } : l[0]); }
+  else { let ok = 0; const id = a?.id ?? -1; for (const path of list) if (whole ? reroute(w, S, 0, id, path) : a ? split(w, S, 0, id, path, n) : send(w, S, 0, path, n)) ok++; if (!ok) say(a?.fight || a?.held ? '싸우는 중에는 못 나눠. 100%로 보내거나 회군해' : '지금은 보낼 수 없어', 'b'); else { coach = Math.max(coach, 1); if (S.armies.filter(q => q.o === 0).length > 2) coach = Math.max(coach, 2); } }
+  ways = []; sel = selArmy = -1; dirty = true;
+}
+/** 갈 곳을 더하거나, 이미 고른 곳이면 뺀다 */
+function aim(c: number) {
+  if (!S || c < 0) return; if (w.t[c] === 2) { say('높은 산은 지나갈 수 없어', 'b'); return; } const k = ways.findIndex(l => l[l.length - 1] === c); if (k >= 0) { ways.splice(k, 1); return; } if (ways.length >= 12) { say('한 번에 12곳까지야', 'b'); return; }
+  const a = S.armies.find(q => q.id === selArmy); if (a && here(a) === c) return; const l = a ? fast(here(a), c) : reach(c); if (!l || l.length < 2) { say('그쪽으로 가는 길이 없어', 'b'); return; } ways.push(l); const o = seen.has(c) ? S.owner[c] : -1;
+  if (small()) $('log').textContent = '';
+  if (o !== 0) say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${!seen.has(c) ? '안 보이는 곳' : `${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · 뺏으려면 ${cost(c)}명`}`);
 }
 const pts = new Map<number, { x: number; y: number }>(); let mode: '' | 'lay' | 'pan' | 'draw' | 'pinch' = '', from = { x: 0, y: 0 }, moved = 0, gap = 0;
 cv.onpointerdown = e => {
@@ -173,34 +187,33 @@ cv.onpointermove = e => {
   if (mode === 'pinch' && pts.size >= 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); pan((a.x + b.x) / 2, (a.y + b.y) / 2, dx / 2, dy / 2); if (gap) zoom(d / gap, (a.x + b.x) / 2, (a.y + b.y) / 2); gap = d; return; }
   moved = Math.max(moved, Math.hypot(e.clientX - from.x, e.clientY - from.y)); if (moved < 7) return;
   if (mode === 'lay') { place(cellAt(from.x, from.y), true); place(cellAt(e.clientX, e.clientY), true); dockView(); return; }
-  if (mode === 'draw' && draw) { if (pend.a >= 0) { selArmy = pend.a; sel = -1; const a = S!.armies.find(q => q.id === pend.a); if (!a) { draw = null; mode = 'pan'; return; } if (here(a) !== draw[0]) draw = [here(a)]; } else { sel = selArmy = -1; way = null; } extend(cellAt(e.clientX, e.clientY)); dirty = true; dockView(); } else if (mode === 'pan') pan(e.clientX, e.clientY, dx, dy);
+  if (mode === 'draw' && draw) { if (pend.a >= 0) { if (selArmy !== pend.a) ways = []; selArmy = pend.a; sel = -1; const a = S!.armies.find(q => q.id === pend.a); if (!a) { draw = null; mode = 'pan'; return; } if (here(a) !== draw[0]) draw = [here(a)]; } else { sel = selArmy = -1; ways = []; } extend(cellAt(e.clientX, e.clientY)); dirty = true; dockView(); } else if (mode === 'pan') pan(e.clientX, e.clientY, dx, dy);
 };
 cv.onpointerup = cv.onpointercancel = e => {
   pts.delete(e.pointerId); if (mode === 'pinch') { if (!pts.size) mode = ''; return; } const tap = moved < 7 && e.type === 'pointerup', d = draw, m = mode; draw = null; mode = ''; dirty = true;
-  if (!tap) { if (m === 'draw' && d && d.length > 1 && e.type === 'pointerup') go(d); board(); return; }
+  if (!tap) { if (m === 'draw' && d && d.length > 1 && e.type === 'pointerup') { ways = []; go([d]); } board(); return; }
   const c = cellAt(e.clientX, e.clientY); if (!S) { if (c >= 0) { if (w.t[c] === 2 || !w.adj[c].length) say('높은 산에서는 시작할 수 없어', 'b'); else if (room) { busy = true; ask('pick', { g: room.g, c }).then(r => { busy = false; if (r.ok) lobbyView(r); else say(r.why!, 'b'); }); } else { pickAt = c; put('pick', `<b>${w.place(c)}</b> · ${SHAPE[w.t[c]]}`); } } return; }
   if (menu && !mode2) { menu = false; board(); return; }
   if (mode2) { place(c); board(); return; }
-  const a = armyAt(e.clientX, e.clientY); if (a && a.id !== selArmy && !way) { clear(); selArmy = a.id; board(); return; } if (c < 0) { clear(); board(); return; }
-  if (selArmy >= 0) { const q = S.armies.find(x => x.id === selArmy); if (a || !q) selArmy = -1; else if (w.t[c] === 2) say('높은 산은 지나갈 수 없어', 'b'); else { const l = fast(here(q), c); if (l) go(l); else say('그쪽으로 가는 길이 없어', 'b'); } board(); return; }
-  if (!way && S.owner[c] === 0) { const on = sel === c; clear(); if (!on) sel = c; board(); return; }
-  if (w.t[c] === 2) { say('높은 산은 지나갈 수 없어', 'b'); return; }
-  if (way) { draw = way; extend(c); way = draw; draw = null; } else { sel = -1; way = reach(c); if (!way) say('그쪽으로 가는 길이 없어', 'b'); const o = seen.has(c) ? S.owner[c] : -1; say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${!seen.has(c) ? '안 보이는 곳' : `${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · 뺏으려면 ${cost(c)}명`}`); } board();
+  const a = armyAt(e.clientX, e.clientY); if (c < 0) { clear(); board(); return; }
+  if (a && !ways.length) { const on = selArmy === a.id; clear(); if (!on) selArmy = a.id; board(); return; }
+  if (selArmy < 0 && !ways.length && S.owner[c] === 0) { const on = sel === c; clear(); if (!on) sel = c; board(); return; }
+  sel = -1; aim(c); board();
 };
 cv.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0014), e.clientX, e.clientY); };
 $('zi').onclick = () => zoom(1.35); $('zo').onclick = () => zoom(1 / 1.35); $('zc').onclick = () => { if (S && S.players[0].capital >= 0) centre(S.players[0].capital); };
 document.querySelectorAll<HTMLElement>('#ratio button').forEach(b => b.onclick = () => { ratio = +b.dataset.q!; dirty = true; board(); });
-$('back').onclick = () => { if (net) { order({ k: 'recall', id: selArmy }); selArmy = -1; board(); return; } if (S && recall(S, 0, selArmy)) say('부대가 되돌아와'); selArmy = -1; board(); };
-$('go').onclick = () => { if (way) go(way); board(); };
+$('back').onclick = () => { if (net) { order({ k: 'recall', id: selArmy }); selArmy = -1; board(); return; } if (S) { if (recall(w, S, 0, selArmy)) say('가까운 막사나 수도로 돌아가'); else say('내 땅으로 이어진 길이 없어', 'b'); } selArmy = -1; board(); };
+$('go').onclick = () => { go(ways); board(); };
 $('late').onclick = () => { late = true; board(); };
-document.querySelectorAll<HTMLElement>('#hours button').forEach(b => b.onclick = () => { if (net && way) { order({ k: 'later', path: way, q: ratio, wait: +b.dataset.h! * 3600 / net.speed }); say(`${b.textContent} 보내기로 예약했어`, 'g'); } way = null; late = false; dirty = true; board(); });
+document.querySelectorAll<HTMLElement>('#hours button').forEach(b => b.onclick = () => { if (net && ways.length) { const l: Cmd[] = ways.map(path => ({ k: 'later', path, q: ratio / ways.length, wait: +b.dataset.h! * 3600 / net!.speed })); order(l.length > 1 ? { k: 'many', list: l } : l[0]); say(`${b.textContent} 보내기로 예약했어`, 'g'); } ways = []; late = false; dirty = true; board(); });
 $('nearL').onclick = e => { const d = (e.target as HTMLElement).closest('button')?.dataset.c; if (d) { centre(+d, Math.max(cam.z, .9)); board(); } };
 $('cit').onclick = $('toCit').onclick = () => { castle(); $<HTMLDialogElement>('castle').showModal(); }; $('cNo').onclick = () => $<HTMLDialogElement>('castle').close();
 $('cUp').onclick = () => { if (!S) return; if (net) order({ k: 'era' }); else if (raiseEra(S, 0)) say(`${ERAS[S.players[0].era + 1]} 시대로 올리기 시작했어`, 'g'); board(); };
 for (const k of [0, 1]) $('cB' + k).onclick = e => { if (!S) return; const n = +(e.currentTarget as HTMLElement).dataset.n!; if (net) order({ k: 'buy', b: k, n }); else trade(S, 0, k, n); board(); };
-$('open').onclick = () => { menu = true; way = null; board(); };
+$('open').onclick = () => { menu = true; ways = []; board(); };
 document.querySelectorAll<HTMLElement>('#kinds button').forEach(b => b.onclick = () => { mode2 = +b.dataset.k!; if (sel >= 0) place(sel); sel = -1; dirty = true; board(); });
-$('put').onclick = () => { if (!S) return; const q = reach(sel); if (q) go(q); else say('탑까지 가는 길이 없어', 'b'); board(); };
+$('put').onclick = () => { if (!S) return; const q = reach(sel); if (q && S.bld[sel] !== 3) { ways = [q]; sel = -1; } else if (q) go([q]); else say('탑까지 가는 길이 없어', 'b'); board(); };
 $('pull').onclick = () => { if (!S) return; if (net) { order({ k: 'empty', c: sel }); return; } say(empty(S, 0, sel) ? '탑의 병력이 나라 병력으로 돌아왔어' : '싸우는 중에는 못 빼'); dirty = true; board(); };
 $('raze').onclick = () => { if (!S) return; if (net) { order({ k: 'raze', c: sel }); return; } const k = BUILD[S.bld[sel]]; say(raze(S, 0, sel) ? `${k}, 없앴어` : '싸우는 중에는 못 없애'); view.stale(); dirty = true; board(); };
 $('none').onclick = () => { clear(); dirty = true; board(); };
@@ -210,7 +223,7 @@ $('menu').onclick = () => { if (!net) running = false; board(); put('mCode', net
 $('mQuit').onclick = async () => { if (!net || !confirm('정말 이 판에서 나갈까? 내 나라는 AI가 맡고, 되돌릴 수 없어.')) return; const r = await ask('quit', { g: net.g }); $<HTMLDialogElement>('mn').close(); if (r.ok) out(); else say(r.why!, 'b'); };
 $('tNet').onclick = () => { pickAt = -1; lobbyView(); }; $('aNo').onclick = () => $<HTMLDialogElement>('away').close();
 $('mNew').onclick = $('eNew').onclick = () => { if (net) { $<HTMLDialogElement>('mn').close(); $<HTMLDialogElement>('end').close(); out(); return; } $<HTMLDialogElement>('mn').close(); $<HTMLDialogElement>('end').close(); localStorage.removeItem(KEY); title(); }; $('mRule').onclick = $('tRule').onclick = () => $<HTMLDialogElement>('rule').showModal(); $('rNo').onclick = () => $<HTMLDialogElement>('rule').close();
-document.onkeydown = e => { if (document.querySelector('dialog[open]') || !S) return; if (e.code === 'Space') { e.preventDefault(); $('pause').click(); } else if (e.code === 'Escape') $('none').click(); else if (e.code === 'KeyC') $('zc').click(); else if (e.code === 'KeyB') $('open').click(); else if (e.code === 'KeyE') $('cit').click(); else if (e.code === 'Enter' && way) $('go').click(); else if (/^Digit[1-4]$/.test(e.code)) { ratio = +e.code[5] / 4; board(); } };
+document.onkeydown = e => { if (document.querySelector('dialog[open]') || !S) return; if (e.code === 'Space') { e.preventDefault(); $('pause').click(); } else if (e.code === 'Escape') $('none').click(); else if (e.code === 'KeyC') $('zc').click(); else if (e.code === 'KeyB') $('open').click(); else if (e.code === 'KeyE') $('cit').click(); else if (e.code === 'Enter' && ways.length) $('go').click(); else if (/^Digit[1-4]$/.test(e.code)) { ratio = +e.code[5] / 4; board(); } };
 document.querySelectorAll<HTMLElement>('#lv button').forEach(b => b.onclick = () => { level = +b.dataset.l!; document.querySelectorAll<HTMLElement>('#lv button').forEach(q => q.setAttribute('aria-pressed', String(q === b))); });
 function title() { S = null; running = false; clear(); met.clear(); pickAt = -1; coach = 0; document.body.classList.add('title'); put('pick', '지도에서 시작할 땅을 눌러줘. 안 고르면 아무 데나 잡아 줘'); $('tCont').hidden = !saved(); whole(); }
 function whole() { cam.x = (lim.a + lim.b) / 2; cam.y = (lim.c + lim.d) / 2; cam.z = Math.min((W - (small() ? 0 : 380)) / (lim.b - lim.a + 300), H / (lim.d - lim.c + 300)); if (!small()) cam.x -= 190 / cam.z; else cam.y += H * .22 / cam.z; view.aim(cam); dirty = true; }

@@ -1,11 +1,11 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, raiseEra, whyEra, trade, ERAS } from './engine.js';
+import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, raiseEra, whyEra, trade, ERAS } from './engine.js';
 import { runAI } from './ai.js';
 export interface News { t: number; k: string; by: number; at: number; n: number; b?: number }
 export interface Order { id: number; k: 'build' | 'send'; c: number; b: number; path?: number[]; q?: number; at?: number }
 export interface Online extends State { news: Record<number, News[]>; orders: Record<number, Order[]>; met: Record<number, number[]>; oid: number }
 export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
-export type Cmd = { k: string; c?: number; b?: number; id?: number; n?: number; q?: number; wait?: number; path?: number[] };
+export type Cmd = { k: string; c?: number; b?: number; id?: number; n?: number; q?: number; wait?: number; path?: number[]; list?: Cmd[] };
 export function open(w: World, seats: { c: number; name: string }[], seed: number, level: number): Online { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length) as Online; s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
 /** 시작 칸으로 쓸 수 있나. others는 다른 사람이 고른 칸 */
 export function spot(w: World, c: unknown, others: number[]): string { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4) return '거기서는 시작할 수 없어'; return others.some(o => Math.hypot(w.x[o] - w.x[c], w.y[o] - w.y[c]) < 400) ? '다른 사람과 너무 가까워. 8칸 넘게 떨어져야 해' : ''; }
@@ -23,16 +23,18 @@ export function run(w: World, s: Online, n: number) {
 }
 /** 예약한 명령. 건물은 앞에 건 것부터 병력이 모이면 짓고, 부대는 정한 시각에 떠난다 */
 function orders(w: World, s: Online) {
-  for (const k in s.orders) { const o = +k, l = s.orders[k]; if (!l.length) { delete s.orders[k]; continue; } let first = true;
+  for (const k in s.orders) { const o = +k, l = s.orders[k]; if (!l.length) { delete s.orders[k]; continue; } let first = true, base: number | undefined;
     for (const q of [...l]) { const drop = () => l.splice(l.indexOf(q), 1);
       if (q.k === 'build') { if (!first) continue; first = false; const e = why(w, s, o, q.c, q.b); if (!e) { build(w, s, o, q.c, q.b); drop(); tell(s, o, 'built', -1, q.c, q.b); } else if (!e.endsWith('모자라')) { drop(); tell(s, o, 'fail', -1, q.c, q.b); first = true; } }
-      else if (s.t >= q.at!) { drop(); const ok = send(w, s, o, q.path!, s.players[o].pool * q.q!); tell(s, o, ok ? 'sent' : 'stay', -1, q.path![q.path!.length - 1]); } } }
+      else if (s.t >= q.at!) { drop(); base ??= s.players[o].pool; const ok = send(w, s, o, q.path!, base * q.q!); tell(s, o, ok ? 'sent' : 'stay', -1, q.path![q.path!.length - 1]); } } }
 }
 /** 사람이 보낸 명령을 확인하고 처리한다. 안 되면 까닭을 돌려준다 */
 export function act(w: World, s: Online, o: number, m: Cmd): string {
   if (s.winner >= 0) return '이미 끝난 판이야'; if (!s.players[o]?.alive) return '나라가 멸망했어'; const p = s.players[o], l = s.orders[o] ??= [];
   if (m.k === 'send') { if (!trail(w, m.path) || !(Number.isFinite(m.n) && m.n! >= 1)) return '보낼 수 없는 길이야'; return send(w, s, o, m.path, m.n!) ? '' : '지금은 보낼 수 없어'; }
-  if (m.k === 'recall') return recall(s, o, m.id!) ? '' : '이미 도착했거나 돌아오는 중이야';
+  if (m.k === 'many') { if (!Array.isArray(m.list) || !m.list.length || m.list.length > 12) return '한 번에 12곳까지야'; let e = ''; for (const q of m.list) if (q && ['send', 'split', 'later'].includes(q.k)) e = act(w, s, o, q) || e; return e; }
+  if (m.k === 'split') { const a = s.armies.find(q => q.id === m.id && q.o === o); if (!a || !trail(w, m.path) || !(Number.isFinite(m.n) && m.n! >= 1)) return '보낼 수 없는 길이야'; if (a.fight || a.held) return '싸우는 중에는 못 나눠'; const i = m.path.indexOf(here(a)); if (i < 0) return '부대가 그새 움직였어. 다시 해줘'; const q = m.path.slice(i); return q.length > 1 && split(w, s, o, a.id, q, m.n!) ? '' : '지금은 못 나눠'; }
+  if (m.k === 'recall') return recall(w, s, o, m.id!) ? '' : '돌아오는 중이거나, 내 땅으로 이어진 길이 없어';
   if (m.k === 'reroute') { const a = s.armies.find(q => q.id === m.id && q.o === o); if (!a || !trail(w, m.path)) return '이미 도착했어'; let q = m.path; const i = q.indexOf(here(a)); if (i < 0) return '부대가 그새 움직였어. 다시 해줘'; q = q.slice(i); return q.length > 1 && reroute(w, s, o, a.id, q) ? '' : '지금은 못 바꿔'; }
   if (m.k === 'build') { if (!cell(w, m.c) || ![1, 2, 3, 4, 5, 6, 7].includes(m.b!)) return '거기엔 못 지어'; const e = why(w, s, o, m.c, m.b!); if (!e) { build(w, s, o, m.c, m.b!); tally(w, s); return ''; } if (!e.endsWith('모자라')) return e; if (l.length >= QUEUE) return `예약은 ${QUEUE}개까지야`; if (l.some(q => q.k === 'build' && q.c === m.c)) return '이미 예약했어'; l.push({ id: s.oid++, k: 'build', c: m.c, b: m.b! }); return ''; }
   if (m.k === 'later') { if (!trail(w, m.path) || !bases(s, o).includes(m.path[0]) || !(m.q! > 0 && m.q! <= 1) || !(m.wait! > 0 && m.wait! < 2000)) return '예약할 수 없는 길이야'; if (l.length >= QUEUE) return `예약은 ${QUEUE}개까지야`; l.push({ id: s.oid++, k: 'send', c: m.path[m.path.length - 1], b: 0, path: m.path, q: m.q, at: s.t + m.wait! }); return ''; }

@@ -1,5 +1,5 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, raiseEra, whyEra, trade, ERAS } from './engine.js';
+import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, raiseEra, whyEra, trade, ERAS } from './engine.js';
 import { runAI } from './ai.js';
 export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
 export function open(w, seats, seed, level) { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length); s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
@@ -68,7 +68,7 @@ function orders(w, s) {
             delete s.orders[k];
             continue;
         }
-        let first = true;
+        let first = true, base;
         for (const q of [...l]) {
             const drop = () => l.splice(l.indexOf(q), 1);
             if (q.k === 'build') {
@@ -89,7 +89,8 @@ function orders(w, s) {
             }
             else if (s.t >= q.at) {
                 drop();
-                const ok = send(w, s, o, q.path, s.players[o].pool * q.q);
+                base ??= s.players[o].pool;
+                const ok = send(w, s, o, q.path, base * q.q);
                 tell(s, o, ok ? 'sent' : 'stay', -1, q.path[q.path.length - 1]);
             }
         }
@@ -107,8 +108,29 @@ export function act(w, s, o, m) {
             return '보낼 수 없는 길이야';
         return send(w, s, o, m.path, m.n) ? '' : '지금은 보낼 수 없어';
     }
+    if (m.k === 'many') {
+        if (!Array.isArray(m.list) || !m.list.length || m.list.length > 12)
+            return '한 번에 12곳까지야';
+        let e = '';
+        for (const q of m.list)
+            if (q && ['send', 'split', 'later'].includes(q.k))
+                e = act(w, s, o, q) || e;
+        return e;
+    }
+    if (m.k === 'split') {
+        const a = s.armies.find(q => q.id === m.id && q.o === o);
+        if (!a || !trail(w, m.path) || !(Number.isFinite(m.n) && m.n >= 1))
+            return '보낼 수 없는 길이야';
+        if (a.fight || a.held)
+            return '싸우는 중에는 못 나눠';
+        const i = m.path.indexOf(here(a));
+        if (i < 0)
+            return '부대가 그새 움직였어. 다시 해줘';
+        const q = m.path.slice(i);
+        return q.length > 1 && split(w, s, o, a.id, q, m.n) ? '' : '지금은 못 나눠';
+    }
     if (m.k === 'recall')
-        return recall(s, o, m.id) ? '' : '이미 도착했거나 돌아오는 중이야';
+        return recall(w, s, o, m.id) ? '' : '돌아오는 중이거나, 내 땅으로 이어진 길이 없어';
     if (m.k === 'reroute') {
         const a = s.armies.find(q => q.id === m.id && q.o === o);
         if (!a || !trail(w, m.path))

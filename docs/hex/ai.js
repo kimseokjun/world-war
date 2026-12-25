@@ -1,4 +1,4 @@
-import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade } from './engine.js';
+import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w, s, dt) { let done = false; for (const p of s.players)
     if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) {
@@ -82,7 +82,34 @@ export function think(w, s, me) {
             }
         }
     }
-    // 3. 빈 땅
+    // 3. 나가 있는 부대: 이어서 넓히거나 치고, 국경이면 지키고, 할 일이 없으면 돌아온다
+    let turns = 4;
+    for (const a of s.armies.filter(a => a.o === me && idle(a) && !a.held).sort(() => rand(s) - .5)) {
+        if (!turns--)
+            break;
+        const c = here(a), n = a.n;
+        let q = n >= 10 ? spread(w, s, me, c, busy, -1, 8) : null;
+        if (q && left(w, s, me, q, n) >= 3 && reroute(w, s, me, a.id, q)) {
+            q.forEach(i => busy.add(i));
+            continue;
+        }
+        const by = [...new Set(w.near[c].concat(...w.near[c].filter(j => j >= 0).map(j => w.near[j])).filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j)).map(j => s.owner[j]))];
+        if (by.length && n >= 20) {
+            const t = by.sort((x, y) => s.players[x].total - s.players[y].total)[0], cap = s.players[t].capital;
+            q = cap >= 0 && n > 80 ? route(w, c, cap, i => mine(i) || s.owner[i] === t || s.owner[i] < 0, i => mine(i) ? 0 : 1 + (walled(s, i) ? 8 : 0) + (s.bld[i] === 3 ? 3 : 0)) : null;
+            if (q && q.length < 30 && left(w, s, me, q, n) > n * .15 && reroute(w, s, me, a.id, q))
+                continue;
+            q = spread(w, s, me, c, busy, t, 6, n > 150);
+            if (q && left(w, s, me, q, n) > n * .25 && reroute(w, s, me, a.id, q)) {
+                q.forEach(i => busy.add(i));
+                continue;
+            }
+            if (n < p.limit * .2 && rand(s) < .93)
+                continue;
+        }
+        recall(w, s, me, a.id);
+    }
+    // 4. 빈 땅
     for (let k = 0; k < 3 && free >= 14; k++) {
         const c = base[Math.floor(rand(s) * base.length)], q = spread(w, s, me, c, busy, -1, 34);
         if (!q)
@@ -100,7 +127,7 @@ export function think(w, s, me) {
         free -= n;
         q.forEach(i => busy.add(i));
     }
-    // 4. 약한 이웃: 수도까지 뚫을 수 있으면 뚫고, 아니면 국경 땅을 뺏는다
+    // 5. 약한 이웃: 수도까지 뚫을 수 있으면 뚫고, 아니면 국경 땅을 뺏는다
     if (free < 30 || !foesNear.length)
         return;
     const full = p.total > p.limit * .8, t = foesNear.map(o => ({ o, v: (s.players[o].total + s.players[o].lands * 2) * (.8 + rand(s) * .5) })).sort((a, b) => a.v - b.v)[0].o, v = s.players[t], cap = v.capital;
@@ -126,7 +153,7 @@ export function think(w, s, me) {
         free -= n;
         q.forEach(i => busy.add(i));
     }
-    // 5. 성벽과 탑에 막혔으면 병력을 모아서 부순다
+    // 6. 성벽과 탑에 막혔으면 병력을 모아서 부순다
     if (full && free > p.limit * .3) {
         const c = base[Math.floor(rand(s) * base.length)], q = spread(w, s, me, c, busy, t, 60, true);
         if (q)
