@@ -439,10 +439,9 @@ else if (room && !busy && document.body.classList.contains('net')) {
 function board() {
     if (!S)
         return;
-    const p = S.players[0], per = p.lands ? p.pool / p.lands : 0;
-    put('st', `<div><dt>나라 병력</dt><dd>${num(p.pool)}</dd></div><div><dt>전체/한도</dt><dd>${num(p.total)}<small>/${num(p.limit)}</small></dd></div><div><dt>${net ? '1시간마다' : '1분마다'}</dt><dd>+${num(net ? p.rate * 60 / net.speed : p.rate)}</dd></div><div><dt>칸당 수비</dt><dd>${per.toFixed(per < 10 ? 1 : 0)}</dd></div><div><dt>땅</dt><dd>${p.lands}<small>/${goalNow(w, S.t)}</small></dd></div>`);
-    const per1 = pace();
-    put('goods', GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `<span class="g${k}"><i></i>${g} <b>${num(p.res[k])}</b> <small>+${num(p.inc[k] * per1)}</small></span>`).join(''));
+    const p = S.players[0], more = (n) => `<small class="up">${n}</small>`;
+    put('st', `<div><dt>보낼 병력</dt><dd>${num(p.pool)}</dd>${more(p.total >= p.limit * .995 ? '지금은 안 늘어' : speed(p.rate / 60))}</div><div><dt>전체 병력</dt><dd>${num(p.total)}</dd><small class="up">최대 ${num(p.limit)}${p.total >= p.limit * .995 ? ' (꽉 참)' : ''}</small></div><div><dt>내 땅</dt><dd>${p.lands}칸</dd><small class="up">${num(goalNow(w, S.t))}칸이면 승리</small></div>`);
+    put('goods', GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `<div class="g${k}"><dt><i></i>${g}</dt><dd>${num(p.res[k])}</dd><small class="up">${speed(p.inc[k] / RULES.hour)}</small></div>`).join(''));
     put('cit', `${ERAS[p.era]}${p.up ? ` <small>${wait(Math.max(0, p.up - S.t))} 뒤 ${ERAS[p.era + 1]}</small>` : ''}`);
     $('cit').classList.toggle('go', !whyEra(S, 0));
     if ($('castle').open)
@@ -462,8 +461,8 @@ const NEWS = ['막사, 벌목장, 채석장을 지을 수 있어', '농장과 �
 function castle() {
     if (!S)
         return;
-    const p = S.players[0], n = p.era + 1, c = RULES.era[n], e = whyEra(S, 0), per1 = pace();
-    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? 'poor' : ''}"><span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li><span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${net ? '1시간마다' : '1분마다'} ${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} +${num(p.inc[k] * per1)}`).filter(q => q).join(', ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
+    const p = S.players[0], n = p.era + 1, c = RULES.era[n], e = whyEra(S, 0);
+    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? 'poor' : ''}"><span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li><span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
     const b = $('cUp');
     b.hidden = !c || !!p.up;
     b.disabled = !!e;
@@ -477,9 +476,9 @@ function castle() {
         q.disabled = m < lot;
     }
 }
-/** 1시간(혼자 할 때는 1분) 동안 실제로 쌓이는 양이 규칙에 적힌 양의 몇 배인지. 하루 판은 10배 빠르다 */
-const pace = () => (net ? 3600 / net.speed : 60) / RULES.hour;
-const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 1시간마다 10씩 나와', '목재가 1시간마다 10씩 나와', '석재가 1시간마다 10씩 나와'];
+/** 게임 시간 1초에 n씩 느는 것을 실제 시간으로. 혼자 할 때는 초, 하루 판은 분, 1~2주 판은 시간 단위 */
+function speed(n) { const [k, u] = !net ? [1, '초'] : net.speed < 100 ? [60, '분'] : [3600, '시간'], v = n * k / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v.toFixed(1)}/${u}`; }
+const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와'];
 const cost2 = (c) => c.map((n, k) => n ? `${GOODS[k]} ${num(n)}` : '').filter(q => q).join(', ');
 function dockView() {
     if (!S)
@@ -496,7 +495,7 @@ function dockView() {
     const lines = draw && draw.length > 1 ? [draw] : ways, src = Math.floor((a ? a.n : p.pool) * ratio / Math.max(1, lines.length)), path = lines[0], b = sel >= 0 ? S.bld[sel] : 0;
     let h = '';
     if (mode2)
-        h = `<b>${BUILD[mode2]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>. 짓는 중 ${working(S, 0)}/${crew(p)}<br><small>${INFO[mode2].replace('1시간마다 10씩', `${net ? '1시간' : '1분'}마다 ${num(RULES.work * pace())}씩`)}</small>`;
+        h = `<b>${BUILD[mode2]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>. 짓는 중 ${working(S, 0)}/${crew(p)}<br><small>${INFO[mode2].replace('#', speed(RULES.work / RULES.hour))}</small>`;
     else if (menu)
         h = `무엇을 지을까? 짓는 중 <b>${working(S, 0)}/${crew(p)}</b> · 더 누르면 예약돼`;
     else if (lines.length && src < 1)
@@ -541,6 +540,8 @@ function dockView() {
     show('kinds', !calm);
     show('none', !calm || sel >= 0 || !!a || !!way);
     document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k]; q.querySelector('small').textContent = no ? ERAS[RULES.need[k]] + '부터' : m.map((n, g) => n ? GOODS[g][0] + num(n) : '').filter(x => x).join(' '); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !!lack(p, m)); });
+    const under = small() ? $('top').offsetHeight + 16 + 'px' : '';
+    $('rank').style.top = $('mine').style.top = under;
     $('zm').style.bottom = small() ? Math.max(206, $('dock').offsetHeight + 22) + 'px' : '';
     $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
