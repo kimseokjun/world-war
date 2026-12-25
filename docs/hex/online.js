@@ -1,5 +1,5 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, raiseEra, whyEra, trade, ERAS } from './engine.js';
+import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, soon, raiseEra, whyEra, trade, ERAS } from './engine.js';
 import { runAI } from './ai.js';
 export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
 export function open(w, seats, seed, level) { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length); s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
@@ -9,7 +9,7 @@ export function spot(w, c, others) { if (!cell(w, c) || w.t[c] === 2 || w.adj[c]
 const cell = (w, c) => Number.isInteger(c) && c >= 0 && c < w.n;
 const trail = (w, p) => Array.isArray(p) && p.length > 1 && p.length <= 400 && p.every(c => cell(w, c)) && p.every((c, i) => !i || w.adj[p[i - 1]].includes(c));
 function tell(s, o, k, by, at, b) {
-    if (s.players[o]?.kind !== 'human')
+    if (s.players[o]?.kind !== 'human' || !s.news)
         return;
     const l = s.news[o] ??= [], m = l.findLast(q => q.k === k && q.by === by && s.t - q.t < 14);
     if (m && 'hit lost gain break crack'.split(' ').includes(k)) {
@@ -61,7 +61,7 @@ export function run(w, s, n) {
     }
 }
 /** 예약한 명령. 건물은 앞에 건 것부터 병력이 모이면 짓고, 부대는 정한 시각에 떠난다 */
-function orders(w, s) {
+export function orders(w, s) {
     for (const k in s.orders) {
         const o = +k, l = s.orders[k];
         if (!l.length) {
@@ -81,7 +81,7 @@ function orders(w, s) {
                     drop();
                     tell(s, o, 'built', -1, q.c, q.b);
                 }
-                else if (!e.endsWith('모자라')) {
+                else if (!soon(e)) {
                     drop();
                     tell(s, o, 'fail', -1, q.c, q.b);
                     first = true;
@@ -151,7 +151,7 @@ export function act(w, s, o, m) {
             tally(w, s);
             return '';
         }
-        if (!e.endsWith('모자라'))
+        if (!soon(e))
             return e;
         if (l.length >= QUEUE)
             return `예약은 ${QUEUE}개까지야`;
@@ -249,7 +249,7 @@ export function peek(w, s, o) {
         const v = s.owner[i];
         cells.push([i, v < 0 ? -1 : id(v), f1(s.troops[i]), s.bld[i], s.bld[i] ? f1(s.ready[i]) : 0, +s.cut[i], s.worn[i] === undefined ? -1 : Math.round(s.worn[i])]);
     }
-    const players = s.players.map(p => { const mine = p.id === o, known = mine || met.has(p.id); return { id: id(p.id), name: known ? p.name : '', kind: p.kind, alive: p.alive, known, capital: mine || see.has(p.capital) ? p.capital : -1, pool: known ? f1(p.pool) : 0, lands: known ? p.lands : 0, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0], era: known ? p.era : 0, horse: known ? p.horse : 0, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
+    const players = s.players.map(p => { const mine = p.id === o, known = mine || met.has(p.id); return { id: id(p.id), name: known ? p.name : '', kind: p.kind, alive: p.alive, known, capital: mine || see.has(p.capital) ? p.capital : -1, pool: known ? f1(p.pool) : 0, lands: known ? p.lands : 0, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0], era: known ? p.era : 0, horse: known ? p.horse : 0, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
     const armies = s.armies.filter(a => a.o === o || see.has(here(a))).map(a => ({ id: a.id, o: id(a.o), n: f1(a.n), path: a.o === o ? a.path : a.path.slice(a.i, a.i + 2), i: a.o === o ? a.i : 0, p: f3(a.p), fight: a.fight, held: a.held, back: !!a.back && a.o === o }));
     // 다가오는 적: 보이는 부대가 내 땅에 처음 닿는 칸과 남은 시간
     const near = [];

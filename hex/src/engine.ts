@@ -11,7 +11,7 @@ export const RULES = {
   capHold: .1, cutHold: .3,
   hour: 24,                        // 1~2주 판에서 1시간이 게임 시간으로 몇 초인지. 자원은 1시간 단위로 적는다
   // 건물 값 [목재, 석재, 금], 짓는 초, 지을 수 있는 시대. 막사, 농장, 수비탑, 성벽, 시장, 벌목장, 채석장. 지을 때마다 more만큼 비싸진다(성벽은 늘 같다)
-  cost: [[0, 0, 0], [60, 30, 0], [40, 10, 0], [40, 60, 20], [20, 30, 0], [50, 50, 0], [0, 30, 0], [30, 0, 0]], time: [0, 15, 10, 15, 8, 12, 8, 8], need: [0, 0, 1, 2, 1, 2, 0, 0], more: .2,
+  cost: [[0, 0, 0], [60, 30, 0], [40, 10, 0], [40, 60, 20], [20, 30, 0], [50, 50, 0], [0, 30, 0], [30, 0, 0]], time: [0, 15, 10, 15, 8, 12, 8, 8], need: [0, 0, 1, 2, 1, 2, 0, 0], more: .2, crew: 2, // crew: 한 나라가 동시에 지을 수 있는 수
   keep: 10, work: 10, town: 5, yield: [[0, 0, 1], [0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 0, .5]], coin: 2, stock: [100, 60, 0], buy: 2, loot: .5, // 1시간마다: 성채, 전용 건물, 도시 금, 지형별 땅 한 칸. 금이 나오는 시대, 처음 자원, 목재·석재 1을 사는 금, 성채를 뺏으면 가져가는 몫
   // 성채를 올리는 값과 시간(시간 단위)
   era: [[0, 0, 0, 0], [200, 100, 0, 1], [700, 500, 0, 2], [1800, 1800, 1200, 3], [4000, 5000, 4000, 5], [9000, 11000, 12000, 7], [16000, 20000, 28000, 9], [28000, 36000, 55000, 12]],
@@ -44,7 +44,7 @@ export class World {
   ring(i: number) { let m = this.rings.get(i); if (!m) { m = new Map([[i, 0]]); let f = [i]; for (let d = 1; d <= RULES.cannon; d++) { const n: number[] = []; for (const u of f) for (const v of this.near[u]) if (v >= 0 && !m.has(v)) { m.set(v, d); n.push(v); } f = n; } this.rings.set(i, m); } return m; }
   place(i: number) { return this.city[i] ? this.name[i] : `${this.name[i]} ${this.side[i]}쪽`; }
 }
-export interface Player { id: number; name: string; kind: 'human' | 'ai'; alive: boolean; capital: number; pool: number; stop: number; lands: number; linked: number; total: number; limit: number; rate: number; res: number[]; inc: number[]; era: number; up: number; horse: number; main: number; each: number; has: number[]; crop: number; think: number }
+export interface Player { id: number; name: string; kind: 'human' | 'ai'; alive: boolean; capital: number; pool: number; stop: number; lands: number; linked: number; total: number; limit: number; rate: number; res: number[]; inc: number[]; era: number; up: number; horse: number; crew?: number; main: number; each: number; has: number[]; crop: number; think: number }
 export interface Army { id: number; o: number; n: number; path: number[]; i: number; p: number; fight: boolean; held: boolean; back?: boolean }
 export interface Lent { n: number; own: number; pool: number; from: number; help: number }
 export interface Ev { t: number; type: 'hit' | 'lost' | 'cap' | 'dead' | 'win' | 'fall' | 'break' | 'era'; by: number; vs: number; at: number }
@@ -120,9 +120,14 @@ export const price = (s: State, o: number, k: number) => RULES.cost[k].map(n => 
 /** 모자란 자원을 글로. 넉넉하면 빈 글자 */
 export const lack = (p: Player, c: number[]) => { const l = GOODS.map((g, i) => p.res[i] + 1e-6 < c[i] ? `${g} ${Math.ceil(c[i] - p.res[i])}` : '').filter(q => q); return l.length ? `${l.join(', ')} 모자라` : ''; };
 const pay = (p: Player, c: number[]) => { for (let i = 0; i < 3; i++) p.res[i] -= c[i]; };
-/** 지을 수 없으면 까닭을, 지을 수 있으면 빈 글자를 돌려준다. 자원 때문이면 '모자라'로 끝난다 */
+/** 동시에 지을 수 있는 수(나중에 장인을 사면 crew가 늘어난다)와 지금 짓고 있는 수 */
+export const crew = (p: Player) => p.crew ?? RULES.crew;
+export const working = (s: State, o: number) => { let n = 0; s.ready.forEach((t, i) => { if (t > s.t && s.bld[i] && s.owner[i] === o) n++; }); return n; };
+/** 기다리면 풀리는 까닭인가(자원이나 건설 자리) */
+export const soon = (e: string) => e.endsWith('모자라') || e.endsWith('다 찼어');
+/** 지을 수 없으면 까닭을, 지을 수 있으면 빈 글자를 돌려준다. 기다리면 되는 것은 soon으로 가른다 */
 export function why(w: World, s: State, o: number, c: number, k: number): string {
-  const p = s.players[o]; if (p.era < RULES.need[k]) return `${ERAS[RULES.need[k]]} 시대부터 지을 수 있어`; if (s.owner[c] !== o) return '내 땅에만 지을 수 있어'; if (p.capital === c) return '성채가 있는 칸이야'; if (s.bld[c]) return '이미 건물이 있어'; void w; return lack(p, price(s, o, k));
+  const p = s.players[o]; if (p.era < RULES.need[k]) return `${ERAS[RULES.need[k]]} 시대부터 지을 수 있어`; if (s.owner[c] !== o) return '내 땅에만 지을 수 있어'; if (p.capital === c) return '성채가 있는 칸이야'; if (s.bld[c]) return '이미 건물이 있어'; void w; return working(s, o) >= crew(p) ? `건설 자리 ${crew(p)}개가 다 찼어` : lack(p, price(s, o, k));
 }
 export function build(w: World, s: State, o: number, c: number, k: number): boolean { if (s.winner >= 0 || why(w, s, o, c, k)) return false; pay(s.players[o], price(s, o, k)); s.bld[c] = k; s.ready[c] = s.t + RULES.time[k]; s.dirty = true; return true; }
 /** 성채를 다음 시대로 올린다 */

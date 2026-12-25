@@ -1,5 +1,5 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, raiseEra, whyEra, trade, ERAS } from './engine.js';
+import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, soon, raiseEra, whyEra, trade, ERAS } from './engine.js';
 import { runAI } from './ai.js';
 export interface News { t: number; k: string; by: number; at: number; n: number; b?: number }
 export interface Order { id: number; k: 'build' | 'send'; c: number; b: number; path?: number[]; q?: number; at?: number }
@@ -12,7 +12,7 @@ export function spot(w: World, c: unknown, others: number[]): string { if (!cell
 const cell = (w: World, c: unknown): c is number => Number.isInteger(c) && (c as number) >= 0 && (c as number) < w.n;
 const trail = (w: World, p: unknown): p is number[] => Array.isArray(p) && p.length > 1 && p.length <= 400 && p.every(c => cell(w, c)) && p.every((c, i) => !i || w.adj[p[i - 1]].includes(c));
 function tell(s: Online, o: number, k: string, by: number, at: number, b?: number) {
-  if (s.players[o]?.kind !== 'human') return; const l = s.news[o] ??= [], m = l.findLast(q => q.k === k && q.by === by && s.t - q.t < 14); if (m && 'hit lost gain break crack'.split(' ').includes(k)) { m.n++; m.at = at; return; } l.push({ t: +s.t.toFixed(1), k, by, at, n: 1, ...(b === undefined ? {} : { b }) }); if (l.length > 60) l.shift();
+  if (s.players[o]?.kind !== 'human' || !s.news) return; const l = s.news[o] ??= [], m = l.findLast(q => q.k === k && q.by === by && s.t - q.t < 14); if (m && 'hit lost gain break crack'.split(' ').includes(k)) { m.n++; m.at = at; return; } l.push({ t: +s.t.toFixed(1), k, by, at, n: 1, ...(b === undefined ? {} : { b }) }); if (l.length > 60) l.shift();
 }
 /** 상태를 n걸음(한 걸음 DT초) 앞으로 */
 export function run(w: World, s: Online, n: number) {
@@ -22,10 +22,10 @@ export function run(w: World, s: Online, n: number) {
   }
 }
 /** 예약한 명령. 건물은 앞에 건 것부터 병력이 모이면 짓고, 부대는 정한 시각에 떠난다 */
-function orders(w: World, s: Online) {
+export function orders(w: World, s: Online) {
   for (const k in s.orders) { const o = +k, l = s.orders[k]; if (!l.length) { delete s.orders[k]; continue; } let first = true, base: number | undefined;
     for (const q of [...l]) { const drop = () => l.splice(l.indexOf(q), 1);
-      if (q.k === 'build') { if (!first) continue; first = false; const e = why(w, s, o, q.c, q.b); if (!e) { build(w, s, o, q.c, q.b); drop(); tell(s, o, 'built', -1, q.c, q.b); } else if (!e.endsWith('모자라')) { drop(); tell(s, o, 'fail', -1, q.c, q.b); first = true; } }
+      if (q.k === 'build') { if (!first) continue; first = false; const e = why(w, s, o, q.c, q.b); if (!e) { build(w, s, o, q.c, q.b); drop(); tell(s, o, 'built', -1, q.c, q.b); } else if (!soon(e)) { drop(); tell(s, o, 'fail', -1, q.c, q.b); first = true; } }
       else if (s.t >= q.at!) { drop(); base ??= s.players[o].pool; const ok = send(w, s, o, q.path!, base * q.q!); tell(s, o, ok ? 'sent' : 'stay', -1, q.path![q.path!.length - 1]); } } }
 }
 /** 사람이 보낸 명령을 확인하고 처리한다. 안 되면 까닭을 돌려준다 */
@@ -36,7 +36,7 @@ export function act(w: World, s: Online, o: number, m: Cmd): string {
   if (m.k === 'split') { const a = s.armies.find(q => q.id === m.id && q.o === o); if (!a || !trail(w, m.path) || !(Number.isFinite(m.n) && m.n! >= 1)) return '보낼 수 없는 길이야'; if (a.fight || a.held) return '싸우는 중에는 못 나눠'; const i = m.path.indexOf(here(a)); if (i < 0) return '부대가 그새 움직였어. 다시 해줘'; const q = m.path.slice(i); return q.length > 1 && split(w, s, o, a.id, q, m.n!) ? '' : '지금은 못 나눠'; }
   if (m.k === 'recall') return recall(w, s, o, m.id!) ? '' : '돌아오는 중이거나, 내 땅으로 이어진 길이 없어';
   if (m.k === 'reroute') { const a = s.armies.find(q => q.id === m.id && q.o === o); if (!a || !trail(w, m.path)) return '이미 도착했어'; let q = m.path; const i = q.indexOf(here(a)); if (i < 0) return '부대가 그새 움직였어. 다시 해줘'; q = q.slice(i); return q.length > 1 && reroute(w, s, o, a.id, q) ? '' : '지금은 못 바꿔'; }
-  if (m.k === 'build') { if (!cell(w, m.c) || ![1, 2, 3, 4, 5, 6, 7].includes(m.b!)) return '거기엔 못 지어'; const e = why(w, s, o, m.c, m.b!); if (!e) { build(w, s, o, m.c, m.b!); tally(w, s); return ''; } if (!e.endsWith('모자라')) return e; if (l.length >= QUEUE) return `예약은 ${QUEUE}개까지야`; if (l.some(q => q.k === 'build' && q.c === m.c)) return '이미 예약했어'; l.push({ id: s.oid++, k: 'build', c: m.c, b: m.b! }); return ''; }
+  if (m.k === 'build') { if (!cell(w, m.c) || ![1, 2, 3, 4, 5, 6, 7].includes(m.b!)) return '거기엔 못 지어'; const e = why(w, s, o, m.c, m.b!); if (!e) { build(w, s, o, m.c, m.b!); tally(w, s); return ''; } if (!soon(e)) return e; if (l.length >= QUEUE) return `예약은 ${QUEUE}개까지야`; if (l.some(q => q.k === 'build' && q.c === m.c)) return '이미 예약했어'; l.push({ id: s.oid++, k: 'build', c: m.c, b: m.b! }); return ''; }
   if (m.k === 'later') { if (!trail(w, m.path) || !bases(s, o).includes(m.path[0]) || !(m.q! > 0 && m.q! <= 1) || !(m.wait! > 0 && m.wait! < 2000)) return '예약할 수 없는 길이야'; if (l.length >= QUEUE) return `예약은 ${QUEUE}개까지야`; l.push({ id: s.oid++, k: 'send', c: m.path[m.path.length - 1], b: 0, path: m.path, q: m.q, at: s.t + m.wait! }); return ''; }
   if (m.k === 'era') { const e = whyEra(s, o); return e || (raiseEra(s, o) ? '' : '지금은 못 올려'); }
   if (m.k === 'buy') { if (!(m.n === 10 || m.n === 100 || m.n === 1000)) return '살 수 없는 양이야'; return trade(s, o, m.b!, m.n) ? '' : `금이 모자라거나 아직 ${ERAS[RULES.coin]} 시대가 아니야`; }
@@ -58,7 +58,7 @@ const f1 = (n: number) => Math.round(n * 10) / 10, f3 = (n: number) => Math.roun
 export function peek(w: World, s: Online, o: number) {
   const id = (i: number) => i === o ? 0 : i === 0 ? o : i, see = s.winner >= 0 || !s.players[o].alive ? new Set(w.t.map((_, i) => i)) : sight(w, s, o), met = new Set(s.met[o] ?? []); for (const i of see) if (s.owner[i] >= 0 && s.owner[i] !== o) met.add(s.owner[i]); s.met[o] = [...met];
   const cells: number[][] = []; for (const i of see) { const v = s.owner[i]; cells.push([i, v < 0 ? -1 : id(v), f1(s.troops[i]), s.bld[i], s.bld[i] ? f1(s.ready[i]) : 0, +s.cut[i], s.worn[i] === undefined ? -1 : Math.round(s.worn[i])]); }
-  const players = s.players.map(p => { const mine = p.id === o, known = mine || met.has(p.id); return { id: id(p.id), name: known ? p.name : '', kind: p.kind, alive: p.alive, known, capital: mine || see.has(p.capital) ? p.capital : -1, pool: known ? f1(p.pool) : 0, lands: known ? p.lands : 0, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0], era: known ? p.era : 0, horse: known ? p.horse : 0, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
+  const players = s.players.map(p => { const mine = p.id === o, known = mine || met.has(p.id); return { id: id(p.id), name: known ? p.name : '', kind: p.kind, alive: p.alive, known, capital: mine || see.has(p.capital) ? p.capital : -1, pool: known ? f1(p.pool) : 0, lands: known ? p.lands : 0, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0], era: known ? p.era : 0, horse: known ? p.horse : 0, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
   const armies = s.armies.filter(a => a.o === o || see.has(here(a))).map(a => ({ id: a.id, o: id(a.o), n: f1(a.n), path: a.o === o ? a.path : a.path.slice(a.i, a.i + 2), i: a.o === o ? a.i : 0, p: f3(a.p), fight: a.fight, held: a.held, back: !!a.back && a.o === o }));
   // 다가오는 적: 보이는 부대가 내 땅에 처음 닿는 칸과 남은 시간
   const near: { at: number; by: number; n: number; eta: number }[] = []; for (const a of s.armies) { if (a.o === o || !see.has(here(a)) || s.owner[here(a)] === o) continue; let t = 0; for (let k = a.i + 1; k < a.path.length && k < a.i + 14; k++) { const c = a.path[k], v = s.owner[c]; t += leg(w, s, a.o, a.path[k - 1], c) * (k === a.i + 1 ? 1 - Math.min(1, a.p) : 1); if (v === o) { near.push({ at: c, by: id(a.o), n: Math.round(a.n), eta: f1(t) }); break; } } }

@@ -1,7 +1,7 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, build, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
-import { unpack } from './online.js';
+import { unpack, act, orders } from './online.js';
 import { ask, sign, signed, reachable, WEB } from './net.js';
 const $ = (id) => document.getElementById(id);
 const cv = $('map'), g = cv.getContext('2d'), KEY = 'hex-east-4';
@@ -93,10 +93,10 @@ function render(now) {
                 g.restore();
                 g.globalAlpha = 1;
             }
-        const by = S.owner.map((_, i) => i).filter(i => S.troops[i] >= 1 && seen.has(i)).sort((a, b) => +(S.owner[b] >= 0) - +(S.owner[a] >= 0) || S.troops[b] - S.troops[a]);
+        const pools = new Map(S.players.filter(p => p.alive && p.capital >= 0).map(p => [p.capital, p.pool])), many = (i) => pools.get(i) ?? S.troops[i], by = S.owner.map((_, i) => i).filter(i => (many(i) >= 1 || pools.has(i)) && seen.has(i)).sort((a, b) => +pools.has(b) - +pools.has(a) || +(S.owner[b] >= 0) - +(S.owner[a] >= 0) || S.troops[b] - S.troops[a]);
         for (const i of by) {
-            const n = S.troops[i], own = S.owner[i] >= 0;
-            if (!own && r < 20 || own && n < 10 && r < 20 && i !== sel)
+            const n = many(i), own = S.owner[i] >= 0;
+            if (!own && r < 20 || own && n < 10 && r < 20 && i !== sel && !pools.has(i))
                 continue;
             const cap = own && S.players[S.owner[i]].capital === i, [x, y] = pt(i, 0), Y = y + (own ? r * (cap ? .7 : .5) : r * .3);
             if (!on(x, Y))
@@ -160,7 +160,7 @@ function works(r, on, now) {
     for (const k in S.worn)
         if (seen.has(+k))
             bar(+k, S.worn[k] / tough(S, +k), '#ff7a5c');
-    for (const q of net?.view.orders ?? [])
+    for (const q of plans())
         if (q.k === 'build') {
             const [x, y] = pt(q.c, 10);
             if (!on(x, y))
@@ -253,6 +253,8 @@ let net = null, room = null, busy = false, touched = 0, late = false;
 const asked = new Set();
 /** 게임 시간 t초를 실제 시간 글로 */
 const wait = (t) => { const v = net ? t * net.speed : t; return v < 90 ? `${Math.ceil(v)}초` : v < 5400 ? `${Math.round(v / 60)}분` : v < 172800 ? `${(v / 3600).toFixed(v < 36000 ? 1 : 0).replace('.0', '')}시간` : `${(v / 86400).toFixed(1).replace('.0', '')}일`; };
+/** 걸어둔 예약. 혼자 할 때는 내 판에 바로 들어 있다 */
+const plans = () => net ? net.view.orders : S?.orders?.[0] ?? [];
 const jail = () => S.players[0];
 /** 서버가 준 상태로 바꾼다 */
 function take(r, first = false) {
@@ -440,7 +442,7 @@ function board() {
     put('rankT', small() ? '나라 순위' : `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
     put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 5 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : ''));
     const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
-    put('mineL', (ar.map(a => `<button data-m="${a.id}" class="mv" aria-pressed="${selArmy === a.id}"><span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '머무는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}"><span>탑 · ${w.place(i)}</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + (net?.view.orders ?? []).map(q => `<button data-x="${q.id}"><span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '자원 모이면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
+    put('mineL', (ar.map(a => `<button data-m="${a.id}" class="mv" aria-pressed="${selArmy === a.id}"><span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '머무는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}"><span>탑 · ${w.place(i)}</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}"><span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
     put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));
     $('near').hidden = !net?.view.near.length;
     $('pause').textContent = running ? '멈춤' : '계속';
@@ -485,9 +487,9 @@ function dockView() {
     const lines = draw && draw.length > 1 ? [draw] : ways, src = Math.floor((a ? a.n : p.pool) * ratio / Math.max(1, lines.length)), path = lines[0], b = sel >= 0 ? S.bld[sel] : 0;
     let h = '';
     if (mode2)
-        h = `<b>${BUILD[mode2]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>${net ? '. 모자라면 예약돼' : ''}<br><small>${INFO[mode2].replace('1시간마다 10씩', `${net ? '1시간' : '1분'}마다 ${num(RULES.work * pace())}씩`)}</small>`;
+        h = `<b>${BUILD[mode2]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>. 짓는 중 ${working(S, 0)}/${crew(p)}<br><small>${INFO[mode2].replace('1시간마다 10씩', `${net ? '1시간' : '1분'}마다 ${num(RULES.work * pace())}씩`)}</small>`;
     else if (menu)
-        h = '무엇을 지을까? 한 칸에 하나만 지을 수 있어';
+        h = `무엇을 지을까? 짓는 중 <b>${working(S, 0)}/${crew(p)}</b> · 더 누르면 예약돼`;
     else if (lines.length && src < 1)
         h = `보낼 병력이 없어${a ? '' : '. 나가 있는 부대를 누르면 그 부대를 움직일 수 있어'}`;
     else if (lines.length > 1) {
@@ -543,7 +545,7 @@ function place(c, quiet = false) { if (!S || c < 0 || !mode2)
     if (asked.has(c))
         return;
     const e = why(w, S, 0, c, mode2);
-    if (e && !e.endsWith('모자라')) {
+    if (e && !soon(e)) {
         if (!quiet)
             say(e, 'b');
         return;
@@ -551,11 +553,12 @@ function place(c, quiet = false) { if (!S || c < 0 || !mode2)
     asked.add(c);
     order({ k: 'build', c, b: mode2 });
     return;
-} const e = why(w, S, 0, c, mode2); if (e) {
+} const o = S; o.orders ??= {}; o.oid ??= 1; const n = plans().length, e = act(w, o, 0, { k: 'build', c, b: mode2 }); if (e) {
     if (!quiet)
         say(e, 'b');
     return;
-} build(w, S, 0, c, mode2); coach = Math.max(coach, 2); view.stale(); dirty = true; }
+} if (plans().length > n && !quiet)
+    say('예약했어. 자리와 자원이 나면 지어'); coach = Math.max(coach, 2); view.stale(); dirty = true; }
 /** c로 가는 제일 가까운 수도나 막사에서 떠나는 길 */
 function reach(c) { const l = bases(S, 0).filter(b => b !== c).sort((a, b) => Math.hypot(w.x[a] - w.x[c], w.y[a] - w.y[c]) - Math.hypot(w.x[b] - w.x[c], w.y[b] - w.y[c])).slice(0, 4); let best = null, d = Infinity; for (const b of l) {
     const q = fast(b, c);
@@ -955,7 +958,12 @@ $('raze').onclick = () => { if (!S)
 $('none').onclick = () => { clear(); dirty = true; board(); };
 $('mineL').onclick = e => { const d = e.target.closest('button')?.dataset; if (!d || !S)
     return; if (d.x) {
-    order({ k: 'cancel', id: +d.x });
+    if (net)
+        order({ k: 'cancel', id: +d.x });
+    else {
+        act(w, S, 0, { k: 'cancel', id: +d.x });
+        board();
+    }
     return;
 } clear(); if (d.c) {
     sel = +d.c;
@@ -1087,6 +1095,7 @@ function frame(now) {
         while (acc >= .1) {
             acc -= .1;
             step(w, S, .1);
+            orders(w, S);
             runAI(w, S, .1);
         }
         if (now - tb > 250) {
