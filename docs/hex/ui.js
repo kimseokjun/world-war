@@ -61,6 +61,13 @@ function render(now) {
                 if (on(x, y))
                     star(x, y - 9, Math.max(7, Math.min(13, r * .2)));
             }
+        if (r > 8)
+            for (const i of S.camps)
+                if (S.owner[i] === 0) {
+                    const [x, y] = pt(i, 16);
+                    if (on(x, y))
+                        flag(x, y, Math.max(9, Math.min(17, r * .26)));
+                }
         for (const a of S.armies) {
             if (a.o !== 0 && !seen.has(here(a)))
                 continue;
@@ -144,6 +151,8 @@ function tri(a, b, c, d, e, f) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); 
 function pill(x, y, a, b, c, on = false) { g.beginPath(); g.roundRect(x - a / 2, y - b / 2, a, b, 6); g.fillStyle = c; g.fill(); g.lineWidth = on ? 2.5 : 1.5; g.strokeStyle = on ? '#ffd23f' : '#fff'; g.stroke(); }
 /** 말 머리 */
 const HORSE = new Path2D('M6 22 C6 16 9 14 9 11 L4 12 L2 9 C5 7 7 4 11 3 L12 0 L14 3 C19 5 21 11 20 22 Z');
+/** 부대가 떠날 수 있는 막사의 깃발. (x, y)는 깃대 아래 */
+function flag(x, y, z) { g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#10262b'; g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - z * 1.7); g.stroke(); g.beginPath(); g.moveTo(x, y - z * 1.7); g.lineTo(x + z * 1.15, y - z * 1.3); g.lineTo(x, y - z * .85); g.closePath(); g.lineWidth = 3; g.stroke(); g.fillStyle = '#ffd23f'; g.fill(); g.strokeStyle = '#fff6d8'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - z * 1.7); g.stroke(); }
 function star(x, y, r) { g.beginPath(); for (let k = 0; k < 10; k++) {
     const a = Math.PI / 5 * k, q = k % 2 ? r * .45 : r;
     g.lineTo(x + q * Math.sin(a), y - q * Math.cos(a));
@@ -504,7 +513,7 @@ function dockView() {
         h = `<b>${w.place(here(a))}</b> 부대 <b>${num(a.n)}명</b> · ${a.fight || a.held ? '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '이 칸과 옆 6칸을 지켜' : '이동 중'}<br><small>갈 곳을 누르면 움직여. 비율을 낮추면 일부만 보내</small>`;
     else if (sel >= 0) {
         const k = sel === p.capital ? '성채' : b ? BUILD[b] : '빈 땅', n = share(S, sel);
-        h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>쳐들어오면 ${num(n + S.troops[sel])}명이 지켜${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
+        h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 1 && S.ready[sel] <= S.t || sel === p.capital ? S.cut[sel] ? '<br>수도와 길이 끊겨서 부대를 못 보내' : `<br>여기서 나라 병력 <b>${num(p.pool)}명</b>을 보낼 수 있어` : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>쳐들어오면 ${num(n + S.troops[sel])}명이 지켜${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
     }
     else if (coach < 1 && running)
         h = '<b>수도(★)에서 옆 땅으로 끌어봐.</b> 갈 곳을 눌러도 돼. 아래에서 보낼 비율을 골라';
