@@ -132,6 +132,7 @@ function dockView() {
   show('ratio', calm); document.querySelectorAll<HTMLElement>('#ratio button').forEach(q => q.setAttribute('aria-pressed', String(+q.dataset.q! === ratio)));
   if (!way || a) late = false; show('go', calm && !!way && !draw && !late); show('late', calm && !!net && !a && !!way && !draw && !late); show('hours', calm && late);  show('back', calm && !!a && !a.back && !way); show('put', calm && !way && !a && sel >= 0 && !isBase(S, 0, sel) && (b !== 3 || S.ready[sel] <= S.t)); $('put').textContent = b === 3 ? '병력 넣기' : '부대 보내기'; show('pull', calm && !way && !a && b === 3 && S.troops[sel] >= 1); show('raze', calm && !way && !a && b > 0); show('open', calm && !way && !a && !b && sel !== p.capital); show('toCit', calm && !way && !a && sel === p.capital); show('kinds', !calm); show('none', !calm || sel >= 0 || !!a || !!way);
   document.querySelectorAll<HTMLButtonElement>('#kinds button').forEach(q => { const k = +q.dataset.k!, m = price(S!, 0, k), no = p.era < RULES.need[k]; q.querySelector('small')!.textContent = no ? ERAS[RULES.need[k]] + '부터' : m.map((n, g) => n ? GOODS[g][0] + num(n) : '').filter(x => x).join(' '); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !!lack(p, m)); });
+  $('zm').style.bottom = small() ? Math.max(206, $('dock').offsetHeight + 22) + 'px' : '';
   $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
 /** 옆 칸에서 쳐들어가 뺏을 때 잃는 인원 */

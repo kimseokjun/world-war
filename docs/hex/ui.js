@@ -532,6 +532,7 @@ function dockView() {
     show('kinds', !calm);
     show('none', !calm || sel >= 0 || !!a || !!way);
     document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k]; q.querySelector('small').textContent = no ? ERAS[RULES.need[k]] + '부터' : m.map((n, g) => n ? GOODS[g][0] + num(n) : '').filter(x => x).join(' '); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !!lack(p, m)); });
+    $('zm').style.bottom = small() ? Math.max(206, $('dock').offsetHeight + 22) + 'px' : '';
     $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
 /** 옆 칸에서 쳐들어가 뺏을 때 잃는 인원 */
