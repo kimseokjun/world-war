@@ -1,5 +1,5 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, soon, raiseEra, whyEra, trade, full, ERAS } from './engine.js';
+import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, starts, passable, tally, here, leg, split, soon, raiseEra, whyEra, trade, full, ERAS } from './engine.js';
 import { runAI } from './ai.js';
 export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
 export function open(w, seats, seed, level) { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length); s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
@@ -7,7 +7,7 @@ export function open(w, seats, seed, level) { const s = newGame(w, seats, '', se
 export function spot(w, c, others) { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4)
     return '거기서는 시작할 수 없어'; return others.some(o => Math.hypot(w.x[o] - w.x[c], w.y[o] - w.y[c]) < 400) ? '다른 사람과 너무 가까워. 8칸 넘게 떨어져야 해' : ''; }
 const cell = (w, c) => Number.isInteger(c) && c >= 0 && c < w.n;
-const trail = (w, p) => Array.isArray(p) && p.length > 1 && p.length <= 400 && p.every(c => cell(w, c)) && p.every((c, i) => !i || w.adj[p[i - 1]].includes(c));
+const trail = (w, p) => Array.isArray(p) && p.length > 1 && p.length <= 700 && p.every(c => Number.isInteger(c) && c >= 0 && c < w.all) && p[p.length - 1] < w.n && p.every((c, i) => !i || w.joined(p[i - 1], c));
 function tell(s, o, k, by, at, b) {
     if (s.players[o]?.kind !== 'human' || !s.news)
         return;
@@ -130,7 +130,7 @@ export function act(w, s, o, m) {
         return q.length > 1 && split(w, s, o, a.id, q, m.n) ? '' : '지금은 못 나눠';
     }
     if (m.k === 'recall')
-        return recall(w, s, o, m.id) ? '' : '돌아오는 중이거나, 내 땅으로 이어진 길이 없어';
+        return recall(w, s, o, m.id) ? '' : '돌아오는 중이거나 돌아갈 길이 없어. 이어진 내 땅이나 항구가 있어야 해';
     if (m.k === 'reroute') {
         const a = s.armies.find(q => q.id === m.id && q.o === o);
         if (!a || !trail(w, m.path))
@@ -143,7 +143,7 @@ export function act(w, s, o, m) {
         return q.length > 1 && reroute(w, s, o, a.id, q) ? '' : '지금은 못 바꿔';
     }
     if (m.k === 'build') {
-        if (!cell(w, m.c) || ![1, 2, 3, 4, 5, 6, 7].includes(m.b))
+        if (!cell(w, m.c) || ![1, 2, 3, 4, 5, 6, 7, 8].includes(m.b))
             return '거기엔 못 지어';
         const r = l.filter(q => q.k === 'build' && q.b === m.b).length, lim = r && s.players[o].era >= RULES.need[m.b] ? full(s, o, m.b, r) : '';
         if (lim)
@@ -164,7 +164,7 @@ export function act(w, s, o, m) {
         return '';
     }
     if (m.k === 'later') {
-        if (!trail(w, m.path) || !bases(s, o).includes(m.path[0]) || !(m.q > 0 && m.q <= 1) || !(m.wait > 0 && m.wait < 2000))
+        if (!trail(w, m.path) || !starts(w, s, o, m.path) || !passable(w, s, o, m.path) || !(m.q > 0 && m.q <= 1) || !(m.wait > 0 && m.wait < 2000))
             return '예약할 수 없는 길이야';
         if (l.length >= QUEUE)
             return `예약은 ${QUEUE}개까지야`;
@@ -193,9 +193,9 @@ export function act(w, s, o, m) {
     void p;
     return '모르는 명령이야';
 }
-/** 그 나라가 볼 수 있는 칸: 내 땅과 부대에서 다섯 칸, 바닷길 건너편 */
+/** 그 나라가 볼 수 있는 칸(바다도): 내 땅과 부대에서 다섯 칸, 바닷길 건너편 */
 export function sight(w, s, o, reach = 5) {
-    const [q0, r0, C, R] = w.d.grid, K = w.d.kind, gi = (i) => (w.d.cells[i][1] - r0) * C + w.d.cells[i][0] - q0, seen = new Uint8Array(C * R), at = back(w);
+    const [, r0, C, R] = w.d.grid, K = w.d.kind, gi = (i) => w.grid[i], seen = new Uint8Array(C * R), at = back(w);
     let f = [];
     s.owner.forEach((v, i) => { if (v === o)
         f.push(gi(i)); });
@@ -234,25 +234,25 @@ export function sight(w, s, o, reach = 5) {
 }
 const cache = new WeakMap();
 function back(w) { let a = cache.get(w); if (!a) {
-    const [q0, r0, C, R] = w.d.grid;
-    a = new Int32Array(C * R).fill(-1);
-    w.d.cells.forEach(([q, r], i) => a[(r - r0) * C + q - q0] = i);
+    a = new Int32Array(w.d.kind.length).fill(-1);
+    w.grid.forEach((k, i) => a[k] = i);
     cache.set(w, a);
 } return a; }
 const f1 = (n) => Math.round(n * 10) / 10, f3 = (n) => Math.round(n * 1000) / 1000;
 /** 화면에 보낼 것. 받는 사람이 늘 0번이 되도록 번호를 바꾸고, 안 보이는 것은 넣지 않는다 */
 export function peek(w, s, o) {
-    const id = (i) => i === o ? 0 : i === 0 ? o : i, see = s.winner >= 0 || !s.players[o].alive ? new Set(w.t.map((_, i) => i)) : sight(w, s, o), met = new Set(s.met[o] ?? []);
+    const id = (i) => i === o ? 0 : i === 0 ? o : i, see = s.winner >= 0 || !s.players[o].alive ? new Set(w.grid.map((_, i) => i)) : sight(w, s, o), met = new Set(s.met[o] ?? []);
     for (const i of see)
         if (s.owner[i] >= 0 && s.owner[i] !== o)
             met.add(s.owner[i]);
     s.met[o] = [...met];
     const cells = [];
-    for (const i of see) {
-        const v = s.owner[i];
-        cells.push([i, v < 0 ? -1 : id(v), f1(s.troops[i]), s.bld[i], s.bld[i] ? f1(s.ready[i]) : 0, +s.cut[i], s.worn[i] === undefined ? -1 : Math.round(s.worn[i])]);
-    }
-    const players = s.players.map(p => { const mine = p.id === o, known = mine || met.has(p.id); return { id: id(p.id), name: known ? p.name : '', kind: p.kind, alive: p.alive, known, capital: mine || see.has(p.capital) ? p.capital : -1, pool: known ? f1(p.pool) : 0, lands: known ? p.lands : 0, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0], era: known ? p.era : 0, horse: known ? p.horse : 0, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
+    for (const i of see)
+        if (i < w.n) {
+            const v = s.owner[i];
+            cells.push([i, v < 0 ? -1 : id(v), f1(s.troops[i]), s.bld[i], s.bld[i] ? f1(s.ready[i]) : 0, +s.cut[i], s.worn[i] === undefined ? -1 : Math.round(s.worn[i])]);
+        }
+    const players = s.players.map(p => { const mine = p.id === o, known = mine || met.has(p.id); return { id: id(p.id), name: known ? p.name : '', kind: p.kind, alive: p.alive, known, capital: mine || see.has(p.capital) ? p.capital : -1, pool: known ? f1(p.pool) : 0, lands: known ? p.lands : 0, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0, 0], era: known ? p.era : 0, horse: known ? p.horse : 0, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
     const armies = s.armies.filter(a => a.o === o || see.has(here(a))).map(a => ({ id: a.id, o: id(a.o), n: f1(a.n), path: a.o === o ? a.path : a.path.slice(a.i, a.i + 2), i: a.o === o ? a.i : 0, p: f3(a.p), fight: a.fight, held: a.held, back: !!a.back && a.o === o }));
     // 다가오는 적: 보이는 부대가 내 땅에 처음 닿는 칸과 남은 시간
     const near = [];
@@ -260,7 +260,7 @@ export function peek(w, s, o) {
         if (a.o === o || !see.has(here(a)) || s.owner[here(a)] === o)
             continue;
         let t = 0;
-        for (let k = a.i + 1; k < a.path.length && k < a.i + 14; k++) {
+        for (let k = a.i + 1; k < a.path.length && k < a.i + 24; k++) {
             const c = a.path[k], v = s.owner[c];
             t += leg(w, s, a.o, a.path[k - 1], c) * (k === a.i + 1 ? 1 - Math.min(1, a.p) : 1);
             if (v === o) {
@@ -273,7 +273,7 @@ export function peek(w, s, o) {
 }
 /** 받은 것을 화면과 규칙 계산이 쓰는 상태로 되돌린다 */
 export function unpack(w, v) {
-    const s = { t: v.t, seed: 1, owner: Array(w.n).fill(-1), troops: Array(w.n).fill(0), cut: Array(w.n).fill(false), players: v.players.map(p => ({ ...p, stop: 0, main: 0, each: 0, crop: 0, think: 0 })), armies: v.armies, next: 1, winner: v.winner, level: v.level, ev: [], dirty: false, bld: Array(w.n).fill(0), ready: Array(w.n).fill(0), worn: {}, lent: {}, towers: [], camps: [], shots: v.shots };
+    const s = { t: v.t, seed: 1, owner: Array(w.n).fill(-1), troops: Array(w.n).fill(0), cut: Array(w.n).fill(false), players: v.players.map(p => ({ ...p, stop: 0, main: 0, each: 0, crop: 0, think: 0 })), armies: v.armies, next: 1, winner: v.winner, level: v.level, ev: [], dirty: false, bld: Array(w.n).fill(0), ready: Array(w.n).fill(0), worn: {}, lent: {}, towers: [], camps: [], ports: [], shots: v.shots };
     for (const [i, o, n, b, r, c, h] of v.cells) {
         s.owner[i] = o;
         s.troops[i] = n;
@@ -287,6 +287,8 @@ export function unpack(w, v) {
                 s.towers.push(i);
             if (b === 1 && !c)
                 s.camps.push(i);
+            if (b === 8 && !c)
+                s.ports.push(i);
         }
     }
     return s;

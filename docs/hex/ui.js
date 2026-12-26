@@ -1,4 +1,4 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
@@ -28,7 +28,7 @@ function render(now) {
     g.clearRect(0, 0, W, H);
     const r = R0() * cam.z, fog = !!S, path = draw ?? ways.flat();
     const tip = draw ? draw[draw.length - 1] : -1;
-    marks = { path: path && path.length > 1 ? path : [], sel: S ? sel : pickAt, near: S && tip >= 0 ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
+    marks = { path: path && path.length > 1 ? path : [], sel: S ? sel : pickAt, near: S && mode2 === 8 ? w.coast.filter(i => S.owner[i] === 0 && !S.bld[i] && i !== S.players[0].capital) : S && tip >= 0 && tip < w.n ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
     view.draw(S, cam, fog, seen, marks, now / 1000);
     const on = (x, y) => x > -60 && x < W + 60 && y > -60 && y < H + 60;
     g.strokeStyle = '#fff8';
@@ -212,7 +212,7 @@ function works(r, on, now) {
         }
     }
 }
-function spot(a) { const c = here(a), n = a.path[a.i + 1] ?? c, p = Math.min(1, a.p), x = w.x[c] + (w.x[n] - w.x[c]) * p, y = w.y[c] + (w.y[n] - w.y[c]) * p, [X, Y] = view.pt(x, y, view.high(x, y)); return [X, Y + Math.min(26, R0() * cam.z * .42)]; }
+function spot(a) { const c = here(a), n = a.path[a.i + 1] ?? c, p = Math.min(1, a.p), x = w.x[c] + (w.x[n] - w.x[c]) * p, y = w.y[c] + (w.y[n] - w.y[c]) * p, [X, Y] = view.pt(x, y, c >= w.n || n >= w.n ? 10 : view.high(x, y)); return [X, Y + Math.min(26, R0() * cam.z * .42) * (c >= w.n && n >= w.n ? 1.7 : 1)]; }
 function line(p, c, r, a) { if (p.length < 2)
     return; g.strokeStyle = c; g.lineWidth = Math.max(2.5, Math.min(6, r * .1)); g.lineCap = g.lineJoin = 'round'; g.setLineDash([1, Math.max(7, Math.min(16, r * .24))]); g.beginPath(); p.forEach((i, k) => { if (k || !a)
     g.lineTo(...pt(i));
@@ -483,12 +483,12 @@ function board() {
     dockView();
 }
 /** 성채 창: 지금 시대, 다음 시대 값, 금으로 사기 */
-const NEWS = ['막사, 벌목장, 채석장을 지을 수 있어', '농장과 성벽(나무 울타리)을 지을 수 있어', '땅에서 금이 나오고, 시장과 수비탑을 지을 수 있어', '철제 무기: 쳐들어갈 때 병력을 10% 덜 잃어', '돌 성벽: 성벽이 2배 튼튼해져', '대포: 수비탑이 4칸까지 쏴', '철도: 내 땅에서 부대가 2배 빨라', '전차. 비행장과 미사일은 다음 업데이트에 나와'];
+const NEWS = ['막사, 벌목장, 채석장을 지을 수 있어', '농장과 성벽(나무 울타리)을 지을 수 있어', '땅에서 금이 나오고, 시장, 수비탑, 항구를 지을 수 있어', '철제 무기: 쳐들어갈 때 병력을 10% 덜 잃어', '돌 성벽: 성벽이 2배 튼튼해져', '대포: 수비탑이 4칸까지 쏴', '철도: 내 땅에서 부대가 2배 빨라', '전차. 비행장과 미사일은 다음 업데이트에 나와'];
 function castle() {
     if (!S)
         return;
     const p = S.players[0], n = p.era + 1, c = RULES.era[n], e = whyEra(S, 0);
-    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><p class="more"><b>더 지을 수 있어</b> ${[6, 7, 1, 2, 3, 4, 5].filter(k => RULES.max[k][n] > RULES.max[k][p.era]).map(k => `<span>${BUILD[k]} ${RULES.max[k][p.era] ? RULES.max[k][p.era] + '→' : ''}${RULES.max[k][n]}</span>`).join(' ')}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? '' : 'full'}" style="--k:${Math.min(100, Math.floor(p.res[k] / c[k] * 100))}">${ico(['wood', 'stone', 'gold'][k])}<span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li style="--k:0">${ico('clock')}<span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
+    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><p class="more"><b>더 지을 수 있어</b> ${[6, 7, 1, 2, 3, 4, 5, 8].filter(k => RULES.max[k][n] > RULES.max[k][p.era]).map(k => `<span>${BUILD[k]} ${RULES.max[k][p.era] ? RULES.max[k][p.era] + '→' : ''}${RULES.max[k][n]}</span>`).join(' ')}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? '' : 'full'}" style="--k:${Math.min(100, Math.floor(p.res[k] / c[k] * 100))}">${ico(['wood', 'stone', 'gold'][k])}<span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li style="--k:0">${ico('clock')}<span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
     const b = $('cUp');
     b.hidden = !c || !!p.up;
     b.disabled = !!e;
@@ -504,7 +504,7 @@ function castle() {
 }
 /** 게임 시간 1초에 n씩 느는 것을 실제 시간으로. 혼자 할 때는 초, 하루 판은 분, 1~2주 판은 시간 단위 */
 function speed(n) { const [k, u] = !net ? [1, '초'] : net.speed < 100 ? [60, '분'] : [3600, '시간'], v = n * k / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v.toFixed(1)}/${u}`; }
-const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와'];
+const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와', '바다 건너로 배를 보내는 곳이야. 밝은 칸에 지을 수 있어. 항구끼리는 이어진 땅으로 쳐'];
 const cost2 = (c) => c.map((n, k) => n ? `${GOODS[k]} ${num(n)}` : '').filter(q => q).join(', ');
 function dockView() {
     if (!S)
@@ -532,7 +532,7 @@ function dockView() {
     }
     else if (path) {
         const q = forecast(w, S, 0, path, src, i => seen.has(i)), e = path[path.length - 1], mine = S.owner[e] === 0;
-        h = `<b>${num(src)}명</b> ${path.length - 1}칸 · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
+        h = `<b>${num(src)}명</b> ${path.length - 1}칸${path.some(i => i >= w.n) ? '(배로)' : ''} · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
     }
     else if (a)
         h = `<b>${w.place(here(a))}</b> 부대 <b>${num(a.n)}명</b> · ${a.fight || a.held ? '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '이 칸과 옆 6칸을 지켜' : '이동 중'}<br><small>갈 곳을 누르면 움직여. 비율을 낮추면 일부만 보내</small>`;
@@ -600,13 +600,13 @@ function place(c, quiet = false) { if (!S || c < 0 || !mode2)
 } if (plans().length > n && !quiet)
     say('예약했어. 자리와 자원이 나면 지어'); coach = Math.max(coach, 2); view.stale(); dirty = true; }
 /** c로 가는 제일 가까운 수도나 막사에서 떠나는 길 */
-function reach(c) { const l = bases(S, 0).filter(b => b !== c).sort((a, b) => Math.hypot(w.x[a] - w.x[c], w.y[a] - w.y[c]) - Math.hypot(w.x[b] - w.x[c], w.y[b] - w.y[c])).slice(0, 4); let best = null, d = Infinity; for (const b of l) {
-    const q = fast(b, c);
-    if (!q)
-        continue;
+function reach(c) { const l = bases(S, 0).filter(b => b !== c).sort((a, b) => Math.hypot(w.x[a] - w.x[c], w.y[a] - w.y[c]) - Math.hypot(w.x[b] - w.x[c], w.y[b] - w.y[c])).slice(0, 4); let best = null, d = Infinity; const far = ports(S, 0).filter(b => b !== c).sort((a, b) => Math.hypot(w.x[a] - w.x[c], w.y[a] - w.y[c]) - Math.hypot(w.x[b] - w.x[c], w.y[b] - w.y[c])).slice(0, 3); for (const b of [...l, ...far]) {
+    const q = far.includes(b) ? voyage(b, c) : fast(b, c);
+    if (!q || far.includes(b) && best && q.filter(i => i >= w.n).length < 3)
+        continue; /* 옆 해안에 잠깐 내리는 배는 걷는 길이 없을 때만 */
     let t = 0;
     for (let k = 1; k < q.length; k++)
-        t += w.cost(q[k - 1], q[k]) * (S.owner[q[k]] === 0 ? RULES.own : 1);
+        t += w.cost(q[k - 1], q[k]) * (S.owner[q[k]] === 0 ? RULES.own : 1) + (q[k - 1] >= w.n && S.owner[q[k]] > 0 ? 3 : 0);
     if (t < d) {
         d = t;
         best = q;
@@ -698,10 +698,10 @@ function extend(to) { if (!draw || to < 0 || w.t[to] === 2)
     return; const k = draw.indexOf(to); if (k >= 0) {
     draw.length = k + 1;
     return;
-} if (w.adj[e].includes(to)) {
+} if (w.adj[e].includes(to) && !(draw.length === 1 && isPort(S, 0, e))) {
     draw.push(to);
     return;
-} const q = fast(e, to); if (q && q.length < 16)
+} const q = draw.length === 1 && isPort(S, 0, e) ? voyage(e, to) : fast(e, to); if (q && q.length < (q.some(i => i >= w.n) ? 120 : 16))
     for (const i of q.slice(1)) {
         const j = draw.indexOf(i);
         if (j >= 0)
@@ -709,7 +709,7 @@ function extend(to) { if (!draw || to < 0 || w.t[to] === 2)
         else
             draw.push(i);
     } }
-const fast = (a, b) => route(w, a, b, undefined, i => { const o = seen.has(i) ? S.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 ? .6 + S.troops[i] * .03 + (S.bld[i] === 4 ? 8 : 0) : 0; });
+const fast = (a, b, skip = -1) => route(w, a, b, i => i !== skip, i => { const o = seen.has(i) ? S.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 ? .6 + S.troops[i] * .03 + (S.bld[i] === 4 ? 8 : 0) : 0; }, i => isPort(S, 0, i)), voyage = (p, to) => { const v = [...w.sail[p]].sort((a, b) => Math.hypot(w.x[a] - w.x[to], w.y[a] - w.y[to]) - Math.hypot(w.x[b] - w.x[to], w.y[b] - w.y[to]))[0], q = v === undefined ? null : fast(v, to, p); return q && [p, ...q]; };
 /** 길마다 똑같이 나눠서 보낸다. 부대를 골랐으면 그 부대에서, 아니면 나라 병력에서 */
 function go(list) {
     if (!S || !list.length)
@@ -801,7 +801,7 @@ cv.onpointerdown = e => {
         draw = [here(a)];
         pend = { a: a.id, c: -1 };
     }
-    else if (c >= 0 && bases(S, 0).includes(c)) {
+    else if (c >= 0 && (bases(S, 0).includes(c) || isPort(S, 0, c))) {
         mode = 'draw';
         draw = [c];
         pend = { a: -1, c };
@@ -945,9 +945,9 @@ $('back').onclick = () => { if (net) {
     return;
 } if (S) {
     if (recall(w, S, 0, selArmy))
-        say('가까운 막사나 수도로 돌아가');
+        say('가까운 수도나 막사, 항구로 돌아가');
     else
-        say('내 땅으로 이어진 길이 없어', 'b');
+        say('돌아갈 길이 없어. 이어진 내 땅이나 항구가 있어야 해', 'b');
 } selArmy = -1; board(); };
 $('go').onclick = () => { go(ways); board(); };
 $('late').onclick = () => { late = true; board(); };
@@ -1121,14 +1121,17 @@ else {
     slow = Math.max(0, slow - .5);
 } if (slow > 14) {
     slow = 0;
-    if (q > .7)
+    if (q > .7) {
         view.quality(q = Math.max(.7, q * .82));
+        dirty = true;
+    }
     else
         cap = 32;
 }
 else if (quick > 600 && q < best()) {
     quick = 0;
     view.quality(q = Math.min(best(), q * 1.12));
+    dirty = true;
 } }
 let acc = 0, tb = 0, ts = 0, tr = 0;
 let wasDrawn = false;
@@ -1181,4 +1184,4 @@ function frame(now) {
     }
 }
 size();
-fetch('hex.json').then(r => r.json()).then((d) => { w = new World(d); view = new View($('gl'), w, COL); lim = { a: Math.min(...w.x), b: Math.max(...w.x), c: Math.min(...w.y), d: Math.max(...w.y) }; size(); title(); $('load').remove(); requestAnimationFrame(frame); document.fonts?.ready.then(() => dirty = true); }).catch(() => { $('load').textContent = '이 기기에서는 입체 지도를 열 수 없어. 다른 브라우저로 열어 줘'; });
+fetch('hex.json').then(r => r.json()).then((d) => { w = new World(d); view = new View($('gl'), w, COL); lim = { a: Math.min(...w.x.slice(0, w.n)), b: Math.max(...w.x.slice(0, w.n)), c: Math.min(...w.y.slice(0, w.n)), d: Math.max(...w.y.slice(0, w.n)) }; size(); title(); $('load').remove(); requestAnimationFrame(frame); document.fonts?.ready.then(() => dirty = true); }).catch(() => { $('load').textContent = '이 기기에서는 입체 지도를 열 수 없어. 다른 브라우저로 열어 줘'; });

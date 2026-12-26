@@ -83,6 +83,8 @@ export class View {
     units = [];
     forts = [];
     works = [];
+    ships = [];
+    wet;
     redo = true;
     v = new THREE.Vector3();
     ray = new THREE.Vector3();
@@ -101,8 +103,11 @@ export class View {
         this.D = d.size;
         this.at = new Int32Array(cols * rows).fill(-1);
         this.seen = new Uint8Array(cols * rows);
-        this.hgt = new Float32Array(w.n);
+        this.hgt = new Float32Array(w.all).fill(.6);
         d.cells.forEach(([q, r], i) => this.at[this.gi(q, r)] = i);
+        this.wet = new Int32Array(cols * rows).fill(-1);
+        for (let i = w.n; i < w.all; i++)
+            this.wet[w.grid[i]] = i;
         this.d1 = new Uint8Array(cols * rows * 4);
         const d2 = new Uint8Array(cols * rows * 4), tex = (a) => { const t = new THREE.DataTexture(a, cols, rows, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
         for (let k = 0; k < cols * rows; k++) {
@@ -334,8 +339,14 @@ export class View {
         const quarry = this.merge([paint(new THREE.CylinderGeometry(3, 2.6, .24, 9).translate(0, .1, 0), () => [.6, .58, .53]), B(-1.2, .2, -.9, 1.5, 1.2, 1.2, [.78, .77, .73], .2), B(.4, .2, -1.3, 1.2, .8, 1, [.7, .69, .65], -.3), B(-1.3, 1.4, -.9, 1, .7, .8, [.84, .83, .8], .5), B(1.5, .2, .6, .9, .6, .9, [.76, .75, .71], .4), B(-.6, .2, 1.3, 1, .5, .8, [.82, .81, .77], .1), B(.9, .2, -.1, .16, 2.9, .16, [.42, .29, .18]), B(1.5, 2.9, -.1, 1.6, .14, .14, [.42, .29, .18]), B(.9, 3.05, -.1, .5, .3, .05, [1, 1, 1])]);
         const guns = this.merge([paint(new THREE.CylinderGeometry(2, 2.3, 1.9, 8).translate(0, .95, 0), () => [.72, .7, .64]), paint(new THREE.CylinderGeometry(2.25, 2.05, .45, 8).translate(0, 2.1, 0), () => [.62, .6, .55]), ...Array.from({ length: 6 }, (_, k) => paint(new THREE.CylinderGeometry(.18, .24, 1.7, 7).rotateX(Math.PI / 2 - .18).translate(0, 2.65, 1.7).rotateY(k * 1.047), () => [.17, .18, .2])), paint(new THREE.CylinderGeometry(.9, 1, 1.4, 8).translate(0, 3, 0), () => [.8, .77, .7]), paint(new THREE.ConeGeometry(1.15, .9, 8).translate(0, 4.1, 0), () => [1, 1, 1])]);
         const fence = this.merge(Array.from({ length: 6 }, (_, k) => { const a = k * 1.0471976, C = Math.cos(a), N = Math.sin(a), R = 4.55; return [...Array.from({ length: 9 }, (_, j) => { const d = (j - 4) * .6, h = 1.5 + (j * 7 + k) % 3 * .16; return paint(new THREE.CylinderGeometry(.05, .27, h, 5).translate(C * R - N * d, h / 2, N * R + C * d), (_x, y) => y > h * .8 ? [.78, .62, .4] : [.48, .34, .2]); }), B(C * (R - .25), .7, N * (R - .25), .14, .2, 5, [.4, .28, .17], -a), paint(new THREE.CylinderGeometry(.34, .4, 2.1, 6).translate(Math.cos(a + .5235988) * 5.25, 1.05, Math.sin(a + .5235988) * 5.25), (_x, y) => y > 1.7 ? [1, 1, 1] : [.42, .3, .18])]; }).flat());
-        // 번호 순서: 막사, 농장, 탑, 돌 성벽, 시장, 벌목장, 채석장, 대포 탑, 나무 울타리
-        this.works = [camp, farm, tower, ring, market, lumber, quarry, guns, fence].map(q => this.crowd(q, this.w.n));
+        // 항구: +z 쪽이 바다. 창고, 부두, 기중기
+        const W1 = [.62, .45, .28], W2 = [.45, .31, .19], port = this.merge([B(0, .1, 3.2, 1.7, .26, 5.2, W1), B(0, .1, 5.5, 4.2, .26, 1, W1), ...[-.7, .7].flatMap(x => [1.8, 3.4, 5].map(z => B(x, -1.2, z, .22, 1.7, .22, W2))), ...[-1.9, 1.9].map(x => B(x, -1.2, 5.5, .22, 1.9, .22, W2)), B(-1.7, 0, -.6, 2.1, 1.3, 2.4, [.86, .79, .66]), paint(new THREE.ConeGeometry(1.95, 1, 4).rotateY(Math.PI / 4).translate(-1.7, 1.8, -.6), () => [1, 1, 1]), B(1.4, 0, .3, .24, 3, .24, W2), B(1.4, 2.8, 1.2, .18, .18, 2.4, W2), B(1.4, 1.9, 2.3, .05, .95, .05, [.8, .75, .6]), B(1.4, 1.4, 2.3, .6, .5, .6, [.72, .52, .3]), B(1.7, 0, -1.2, .7, .6, .7, [.72, .52, .3]), B(2.4, 0, -.8, .6, .5, .6, [.62, .44, .26])]);
+        // 배: 돛배, 큰 돛배, 쇠배. 돛과 깃발에 나라 색이 든다
+        const hull = (a, h, l, c) => [B(0, 0, -.1 * l, a, h, l * .72, c), paint(new THREE.CylinderGeometry(a * .62, a * .3, h, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1.5).translate(0, h / 2, l * .27), () => c), B(0, h, -.36 * l, a * .92, h * .55, l * .2, c)];
+        const sail = (z, y, a, h) => [B(0, .3, z, .1, y + h - .2, .1, W2), B(0, y, z + .08, a, h, .09, [1, 1, 1]), B(0, y + h, z + .05, a + .16, .08, .1, W2)];
+        this.ships = [this.merge([...hull(.95, .5, 2.8, W1), ...sail(.15, .95, 1.5, 1.35)]), this.merge([...hull(1.15, .75, 3.6, W2), B(0, .5, -.3, 1.22, .13, 2.5, [.86, .68, .3]), ...sail(.85, 1.25, 1.6, 1.1), ...sail(-.35, 1.25, 1.9, 1.3), ...sail(-.35, 2.65, 1.3, .8)]), this.merge([...hull(1.05, .55, 4, [.5, .54, .57]), B(0, .55, -.3, .7, .55, 1.3, [.82, .84, .85]), B(0, 1.1, -.1, .5, .4, .5, [1, 1, 1]), paint(new THREE.CylinderGeometry(.17, .2, .8, 7).translate(0, 1.45, -.7), () => [1, 1, 1]), B(0, .55, .85, .5, .26, .5, [.4, .43, .46]), pole(.06, 1, [.25, .27, .29], 0, .72, 1.4, 0, true)])].map(q => this.crowd(q, 400));
+        // 번호 순서: 막사, 농장, 탑, 돌 성벽, 시장, 벌목장, 채석장, 대포 탑, 나무 울타리, 항구
+        this.works = [camp, farm, tower, ring, market, lumber, quarry, guns, fence, port].map(q => this.crowd(q, this.w.n));
     }
     crowd(g, n) { const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), n); m.count = 0; m.setColorAt(0, new THREE.Color()); m.frustumCulled = false; this.scene.add(m); return m; }
     merge(l) { const n = l.reduce((a, g) => a + g.attributes.position.count, 0), g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color']) {
@@ -355,7 +366,7 @@ export class View {
     /** 화면의 점이 가리키는 땅 */
     land(px, py, h = 1.5) { const v = this.ray.set(px / this.W * 2 - 1, 1 - py / this.H * 2, .5).unproject(this.cam).sub(this.cam.position), k = (h - this.cam.position.y) / Math.min(-1e-4, v.y); return [this.cam.position.x + v.x * k, this.cam.position.z + v.z * k]; }
     /** 내 땅과 부대에서 reach칸 안을 밝힌다. 보이는 땅의 번호를 돌려준다 */
-    look(from, reach) { this.seen.fill(0); const o = new Set(); let f = from.map(i => { const [q, r] = this.w.d.cells[i]; return this.gi(q, r); }); for (const k of f)
+    look(from, reach) { this.seen.fill(0); const o = new Set(); let f = from.map(i => this.w.grid[i]); for (const k of f)
         this.seen[k] = 1; for (let d = 0; d < reach; d++) {
         const n = [];
         for (const k of f) {
@@ -372,20 +383,25 @@ export class View {
         }
         f = n;
     } for (let k = 0; k < this.seen.length; k++)
-        if (this.seen[k] && this.at[k] >= 0)
-            o.add(this.at[k]); return o; }
+        if (this.seen[k]) {
+            const i = this.at[k] >= 0 ? this.at[k] : this.wet[k];
+            if (i >= 0)
+                o.add(i);
+        } return o; }
     sig = '';
     /** 땅 주인이나 안개가 바뀌었을 때 부른다 */
     stale() { this.sig = ''; this.redo = true; }
+    /** 땅에서 바다가 있는 쪽 */
+    toSea(i) { const w = this.w, l = w.sail[i], x = l.reduce((a, j) => a + w.x[j] - w.x[i], 0), y = l.reduce((a, j) => a + w.y[j] - w.y[i], 0), j = l[0]; return Math.abs(x) + Math.abs(y) > 5 ? Math.atan2(x, y) : Math.atan2(w.x[j] - w.x[i], w.y[j] - w.y[i]); }
     /** 지은 건물을 세운다. 짓는 중이면 땅에서 솟아오른다 */
     build(s, fog, vis) {
         if (!this.redo)
             return;
         this.redo = false;
-        const w = this.w, o = new THREE.Object3D(), c = new THREE.Color(), pal = this.u.uPal.value, n = Array(9).fill(0), K = [5, 4.4, 6.2, 4.7, 4.6, 4.8, 4.8, 5.4, 4.7];
+        const w = this.w, o = new THREE.Object3D(), c = new THREE.Color(), pal = this.u.uPal.value, n = Array(10).fill(0), K = [5, 4.4, 6.2, 4.7, 4.6, 4.8, 4.8, 5.4, 4.7, 4.7];
         if (s)
             s.bld.forEach((b, i) => { if (!b || s.owner[i] < 0 || fog && !vis.has(i))
-                return; const era = s.players[s.owner[i]].era, u = b === 3 && era >= 5 ? 7 : b === 4 && era < 4 ? 8 : b - 1, m = this.works[u], k = Math.max(.12, Math.min(1, 1 - (s.ready[i] - s.t) / RULES.time[b])), v = pal[s.owner[i]], f = b === 4 ? .22 : b === 3 ? .4 : .2, z = K[u]; o.position.set(w.x[i], this.hgt[i] - (b === 4 ? 1.6 : .5), w.y[i]); o.scale.set(z, z * k, z); o.rotation.set(0, b === 4 ? 0 : hash(i, 3) * .7 - .35, 0); o.updateMatrix(); m.setMatrixAt(n[u], o.matrix); m.setColorAt(n[u]++, c.setRGB(1 + (v.x - 1) * f, 1 + (v.y - 1) * f, 1 + (v.z - 1) * f)); });
+                return; const era = s.players[s.owner[i]].era, u = b === 3 && era >= 5 ? 7 : b === 4 && era < 4 ? 8 : b === 8 ? 9 : b - 1, m = this.works[u], k = Math.max(.12, Math.min(1, 1 - (s.ready[i] - s.t) / RULES.time[b])), v = pal[s.owner[i]], f = b === 4 ? .22 : b === 3 ? .4 : .2, z = K[u]; o.position.set(w.x[i], this.hgt[i] - (b === 4 ? 1.6 : .5), w.y[i]); o.scale.set(z, z * k, z); o.rotation.set(0, b === 4 ? 0 : b === 8 && w.sail[i].length ? this.toSea(i) : hash(i, 3) * .7 - .35, 0); o.updateMatrix(); m.setMatrixAt(n[u], o.matrix); m.setColorAt(n[u]++, c.setRGB(1 + (v.x - 1) * f, 1 + (v.y - 1) * f, 1 + (v.z - 1) * f)); });
         this.works.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
     }
     draw(s, c, fog, vis, m, t) {
@@ -440,6 +456,16 @@ export class View {
             const r = Math.floor(i / 3), l = Math.min(3, k - r * 3), f = (i % 3 - (l - 1) / 2) * (tk ? 2.5 : 1.5) * sz, b = (r - .3) * 1.7 * sz;
             put(x + Math.cos(a) * f + Math.sin(a) * b, y - Math.sin(a) * f + Math.cos(a) * b, h, a, p, sz);
         } };
+        // 배: 병력이 많으면 여러 척. 물결에 조금씩 흔들린다
+        const b = [0, 0, 0], fleet = (x, y, a, p, q, id) => { const e = s.players[p].era, u = e >= 6 ? 2 : e >= 5 ? 1 : 0, m = this.ships[u], k = q >= 300 ? 4 : q >= 120 ? 3 : q >= 40 ? 2 : 1, z = 9.4 * big, v = pal[p]; for (let i = 0; i < k && b[u] < 400; i++) {
+            const f = (i % 2 ? 1 : i ? -1 : 0) * 2.1 * z * (i === 3 ? 0 : 1), r = i === 3 ? -3 * z : i ? -1.5 * z : 0, t = this.u.uT.value * 1.6 + id + i;
+            o.position.set(x + Math.cos(a) * f + Math.sin(a) * r, .2 + Math.sin(t) * .5, y - Math.sin(a) * f + Math.cos(a) * r);
+            o.scale.setScalar(z);
+            o.rotation.set(Math.sin(t * .8) * .04, a, Math.cos(t) * .06);
+            o.updateMatrix();
+            m.setMatrixAt(b[u], o.matrix);
+            m.setColorAt(b[u]++, col.setRGB(.42 + v.x * .58, .42 + v.y * .58, .42 + v.z * .58));
+        } };
         const mx = this.W / c.z * .75, my = this.H / c.z * 1.1, inn = (i) => Math.abs(w.x[i] - c.x) < mx && Math.abs(w.y[i] - c.y) < my;
         if (s && c.z > .45) {
             s.owner.forEach((p, i) => { if (p >= 0 && s.troops[i] >= 3 && inn(i) && (!fog || vis.has(i))) {
@@ -451,9 +477,14 @@ export class View {
                 if (!inn(f) || fog && q.o && !vis.has(f))
                     continue;
                 const g = q.path[q.i + 1] ?? f, k = Math.min(1, q.p), x = w.x[f] + (w.x[g] - w.x[f]) * k, y = w.y[f] + (w.y[g] - w.y[f]) * k;
-                squad(x, y, this.high(x, y), g === f ? 0 : Math.atan2(w.x[g] - w.x[f], w.y[g] - w.y[f]), q.o, q.n);
+                const a = g === f ? 0 : Math.atan2(w.x[g] - w.x[f], w.y[g] - w.y[f]);
+                if (f >= w.n && (g >= w.n || k < .6) || g >= w.n && k > .4)
+                    fleet(x, y, a, q.o, q.n, f + g);
+                else
+                    squad(x, y, Math.max(.6, this.high(x, y)), a, q.o, q.n);
             }
         }
+        this.ships.forEach((m, k) => { m.count = b[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
         this.units.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
         const k = [0, 0, 0, 0];
         if (s)
