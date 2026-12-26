@@ -4,11 +4,52 @@ import { DT, HUMANS, open, spot, run, act, peek, leave, adopt, pack } from './on
 class No extends Error {
 }
 const no = (t) => { throw new No(t); }, hexes = (b) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''), hash = async (t) => hexes(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
-export const SPEEDS = [150, 15], TICKS = 600;
+const DAY = 864e5, H = 36e5, SPEED = 150, MOST = 5;
+export const TICKS = 600;
+/** 서버 일정. FIRST는 첫 서버가 열린 토요일 저녁 8시(한국 시각), 두 주마다 하나씩 열리고 끝나는 날은 두 시간 일찍 닫는다 */
+export const FIRST = Date.UTC(2026, 11, 26, 11), EVERY = 14 * DAY, opens = (r) => FIRST + r * EVERY, closes = (r) => opens(r + 1) - 2 * H;
 const wake = (t) => { const s = JSON.parse(t); mend(s); return s; };
-/** 실제 시각 now까지 게임을 돌린다. 바뀌었으면 참 */
-export function advance(w, row, s, now) { const one = DT * row.speed * 1000, at = Number(row.at_ms), n = Math.max(0, Math.min(TICKS, Math.floor((now - at) / one))); if (n)
-    run(w, s, n); return at + n * one; }
+/** 실제 시각 now까지 게임을 돌린다. 닫는 시각이 되면 땅이 제일 많은 나라가 이긴다. 돌린 데까지의 시각을 돌려준다 */
+export function advance(w, row, s, now) {
+    const one = DT * row.speed * 1000, at = Number(row.at_ms), end = row.round == null ? Infinity : closes(row.round), n = Math.max(0, Math.min(TICKS, Math.floor((Math.min(now, end) - at) / one)));
+    if (n)
+        run(w, s, n);
+    const to = at + n * one;
+    if (now >= end && end - to < one && s.winner < 0) {
+        tally(w, s);
+        s.winner = s.players.filter(p => p.alive).sort((a, b) => b.lands - a.lands || b.total - a.total)[0].id;
+    }
+    return to;
+}
+/** 일정에 맞춰 서버를 만들고 연다. 하루 전부터 신청을 받고, 자리가 다 차면 다음 서버를 하나 더 만든다 */
+export async function plan(db, w, now) {
+    const r0 = Math.floor((now - FIRST) / EVERY);
+    for (const r of [r0, r0 + 1]) {
+        if (r < 0 || now < opens(r) - DAY || now >= closes(r))
+            continue;
+        const l = await db.q('select status, no, (select count(*)::int from hex.seats x where x.g = g.id) as n from hex.games g where round = $1', [r]), live = l.filter(g => g.status !== 'done');
+        if (!l.length || live.length && l.length < MOST && live.every(g => g.n >= HUMANS))
+            await db.q('insert into hex.games(round, no, speed, level) values ($1, $2, $3, 1) on conflict do nothing', [r, l.length + 1, SPEED]);
+    }
+    for (const { id } of await db.q("select id from hex.games where status = 'open' and round is not null and $1::bigint >= $2::bigint + round * $3::bigint", [now, FIRST, EVERY]))
+        await db.tx(async (q) => { const [g] = await q("select id, level from hex.games where id = $1 and status = 'open' for update skip locked", [id]); if (g)
+            await begin(q, w, g, now); });
+}
+const dice = () => crypto.getRandomValues(new Uint32Array(1))[0];
+async function begin(q, w, g, now) {
+    const l = await q('select s.u, s.c, u.name from hex.seats s join hex.users u on u.id = s.u where s.g = $1 order by s.u', [g.id]), used = l.filter(x => x.c >= 0).map(x => x.c);
+    for (const x of l)
+        if (x.c < 0) {
+            do
+                x.c = dice() % w.n;
+            while (spot(w, x.c, used));
+            used.push(x.c);
+        }
+    const s = open(w, l.map(x => ({ c: x.c, name: x.name })), dice() % 2e9, g.level);
+    for (let i = 0; i < l.length; i++)
+        await q('update hex.seats set p = $3, c = $4, seen_ms = $5 where g = $1 and u = $2', [g.id, l[i].u, i, l[i].c, now]);
+    await save(q, g.id, s, now);
+}
 export async function handle(db, w, r, now) {
     try {
         return { ok: true, ...await serve(db, w, r, now) };
@@ -62,88 +103,78 @@ async function serve(db, w, r, now) {
         await db.q('delete from hex.sessions where key = $1', [await hash(r.key)]);
         return {};
     }
-    if (r.a === 'list')
-        return { name: me.name, games: await db.q("select g.id, g.code, g.status, g.speed, g.host = $1 as mine, (select count(*)::int from hex.seats x where x.g = g.id) as people from hex.seats s join hex.games g on g.id = s.g where s.u = $1 and (g.status <> 'done' or g.done > now() - interval '7 days') order by g.id desc limit 10", [me.id]) };
-    if (r.a === 'make') {
-        if (!SPEEDS.includes(r.speed))
-            no('속도를 골라줘');
-        if (Number((await db.q("select count(*) n from hex.games where status <> 'done'"))[0].n) >= 5)
-            no('열린 판이 너무 많아. 다른 판이 끝난 뒤에 만들어줘');
-        if (Number((await db.q("select count(*) n from hex.games where status <> 'done' and host = $1", [me.id]))[0].n) >= 2)
-            no('판은 두 개까지만 만들 수 있어');
-        const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', code = [...crypto.getRandomValues(new Uint8Array(6))].map(x => L[x % 32]).join('');
-        return db.tx(async (q) => { const [g] = await q('insert into hex.games(code, host, speed, level) values ($1, $2, $3, 1) returning id', [code, me.id, r.speed]); await q('insert into hex.seats(g, u) values ($1, $2)', [g.id, me.id]); return lobby(q, g.id, me.id); });
+    if (r.a === 'list') {
+        await plan(db, w, now);
+        const r0 = Math.floor((now - FIRST) / EVERY), l = await db.q("select g.id, g.round, g.no, g.status, m.u is not null as mine, m.p, case when g.status = 'done' then g.state end as state, (select count(*)::int from hex.seats x where x.g = g.id) as people from hex.games g left join hex.seats m on m.g = g.id and m.u = $1 where g.round between $2::int - 1 and $2::int + 1 and (g.status <> 'done' or g.round = $2::int or m.u is not null) order by g.round desc, g.no", [me.id, r0]);
+        return { name: me.name, now, next: opens(r0 + 1), most: HUMANS, games: l.map(({ state, p, ...g }) => { const s = state ? JSON.parse(state) : null; return { ...g, open: opens(g.round), till: closes(g.round), won: s ? s.players[s.winner]?.name ?? '' : '', win: !!s && s.winner === p }; }) };
     }
-    if (r.a === 'enter')
-        return db.tx(async (q) => {
-            const [g] = await q('select id, status, state, speed, at_ms from hex.games where code = $1 for update', [String(r.code ?? '').trim().toUpperCase()]);
+    if (r.a === 'enter') {
+        const gid = Number(r.g);
+        if (!Number.isInteger(gid))
+            no('서버를 골라줘');
+        const got = await db.tx(async (q) => {
+            const [g] = await q('select id, round, status, state, speed, at_ms from hex.games where id = $1 and round is not null for update', [gid]);
             if (!g)
-                no('그런 초대 코드가 없어');
-            const l = await q('select u from hex.seats where g = $1', [g.id]);
+                no('그런 서버가 없어');
+            const l = await q('select u from hex.seats where g = $1', [gid]);
             if (l.some(x => String(x.u) === String(me.id)))
-                return g.status === 'open' ? lobby(q, g.id, me.id) : { g: g.id, on: true };
+                return g.status === 'open' ? lobby(q, gid, me.id, now) : { g: gid, on: true };
             if (g.status === 'done')
-                no('이미 끝난 판이야');
+                no('이미 끝난 서버야');
             if (l.length >= HUMANS)
-                no(`${HUMANS}명이 다 찼어`);
+                no(`${HUMANS}명이 다 찼어. 다른 서버로 들어가줘`);
+            if ((await q("select 1 from hex.seats s join hex.games g on g.id = s.g where s.u = $1 and g.round = $2 and g.status <> 'done'", [me.id, g.round])).length)
+                no('다른 서버에 이미 들어가 있어. 거기서 나온 뒤에 들어가줘');
             if (g.status === 'open') {
-                await q('insert into hex.seats(g, u) values ($1, $2)', [g.id, me.id]);
-                return lobby(q, g.id, me.id);
+                await q('insert into hex.seats(g, u) values ($1, $2)', [gid, me.id]);
+                return lobby(q, gid, me.id, now);
             }
-            const s = wake(g.state), at = advance(w, g, s, now), p = adopt(s, me.name);
+            const s = wake(g.state);
+            if (s.gone?.includes(Number(me.id)))
+                no('나온 서버에는 다시 못 들어가');
+            const at = advance(w, g, s, now), p = adopt(s, me.name);
             if (p < 0)
                 no('이어받을 나라가 없어');
-            await q('insert into hex.seats(g, u, p, seen_ms) values ($1, $2, $3, $4)', [g.id, me.id, p, now]);
-            await save(q, g.id, s, at);
-            return { g: g.id, on: true };
+            await q('insert into hex.seats(g, u, p, seen_ms) values ($1, $2, $3, $4)', [gid, me.id, p, now]);
+            await save(q, gid, s, at);
+            return { g: gid, on: true };
         });
+        await plan(db, w, now);
+        return got;
+    }
     const gid = Number(r.g);
     if (!Number.isInteger(gid))
-        no('판을 골라줘');
-    if (r.a === 'lobby')
-        return lobby(db.q, gid, me.id);
+        no('서버를 골라줘');
+    if (r.a === 'lobby') {
+        const v = await lobby(db.q, gid, me.id, now);
+        if (v.on || v.left > 0)
+            return v;
+        await plan(db, w, now);
+        return lobby(db.q, gid, me.id, now);
+    }
     return db.tx(async (q) => {
-        const [g] = await q('select id, code, host, status, speed, level, at_ms, state from hex.games where id = $1 for update', [gid]), [seat] = await q('select p, c, seen_ms from hex.seats where g = $1 and u = $2', [gid, me.id]);
+        const [g] = await q('select id, round, no, status, speed, level, at_ms, state from hex.games where id = $1 for update', [gid]), [seat] = await q('select p, c, seen_ms from hex.seats where g = $1 and u = $2', [gid, me.id]);
         if (!g || !seat)
-            no('들어가 있지 않은 판이야');
+            no('들어가 있지 않은 서버야');
         if (g.status === 'open') {
             if (r.a === 'pick') {
                 const l = await q('select c from hex.seats where g = $1 and u <> $2 and c >= 0', [gid, me.id]), e = spot(w, r.c, l.map(x => x.c));
                 if (e)
                     no(e);
                 await q('update hex.seats set c = $3 where g = $1 and u = $2', [gid, me.id, r.c]);
-                return lobby(q, gid, me.id);
+                return lobby(q, gid, me.id, now);
             }
             if (r.a === 'quit') {
-                if (String(g.host) === String(me.id))
-                    await q('delete from hex.games where id = $1', [gid]);
-                else
-                    await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]);
+                await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]);
                 return {};
             }
-            if (r.a === 'start') {
-                if (String(g.host) !== String(me.id))
-                    no('방장만 시작할 수 있어');
-                const l = await q('select s.u, s.c, u.name from hex.seats s join hex.users u on u.id = s.u where s.g = $1 order by s.u', [gid]), used = l.filter(x => x.c >= 0).map(x => x.c);
-                for (const x of l)
-                    if (x.c < 0) {
-                        do
-                            x.c = crypto.getRandomValues(new Uint32Array(1))[0] % w.n;
-                        while (spot(w, x.c, used));
-                        used.push(x.c);
-                    }
-                const s = open(w, l.map(x => ({ c: x.c, name: x.name })), crypto.getRandomValues(new Uint32Array(1))[0] % 2e9, g.level);
-                for (let i = 0; i < l.length; i++)
-                    await q('update hex.seats set p = $3, c = $4, seen_ms = $5 where g = $1 and u = $2', [gid, l[i].u, i, l[i].c, now]);
-                await q("update hex.games set status = 'on' where id = $1", [gid]);
-                await save(q, gid, s, now);
-                return { g: gid, on: true };
-            }
-            return lobby(q, gid, me.id);
+            return lobby(q, gid, me.id, now);
         }
         const s = wake(g.state), was = Number(g.at_ms), at = g.status === 'on' ? advance(w, g, s, now) : was;
         let why = '';
         if (r.a === 'quit') {
+            if (s.players[seat.p].alive)
+                (s.gone ??= []).push(Number(me.id));
             leave(s, seat.p);
             await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]);
             await save(q, gid, s, at);
@@ -156,19 +187,19 @@ async function serve(db, w, r, now) {
         else if (r.a !== 'view')
             no('모르는 요청이야');
         const view = peek(w, s, seat.p), seen = Number(seat.seen_ms);
-        if (at !== was || r.a === 'do')
+        if (at !== was || r.a === 'do' || g.status === 'on' && s.winner >= 0)
             await save(q, gid, s, at);
         await q('update hex.seats set seen_ms = $3 where g = $1 and u = $2', [gid, me.id, now]);
-        return { g: gid, on: true, code: g.code, speed: g.speed, now, at, seen: s.t - (at - seen) / 1000 / g.speed, why, view };
+        return { g: gid, on: true, no: g.no, open: g.round == null ? 0 : opens(g.round), till: g.round == null ? 0 : closes(g.round), speed: g.speed, now, at, seen: s.t - (at - seen) / 1000 / g.speed, why, view };
     });
 }
 async function save(q, id, s, at) { await q("update hex.games set state = $2, at_ms = $3, status = case when $4 then 'done' else 'on' end, done = case when $4 then coalesce(done, now()) end where id = $1", [id, pack(s), at, s.winner >= 0]); }
-async function lobby(q, id, u) { const [g] = await q('select id, code, status, speed, host = $2 as mine from hex.games where id = $1', [id, u]), l = await q('select u.name, s.c, s.u = $2 as me from hex.seats s join hex.users u on u.id = s.u where s.g = $1 order by s.u', [id, u]); if (!g || !l.some(x => x.me))
-    no('들어가 있지 않은 판이야'); return { g: g.id, on: g.status !== 'open', code: g.code, speed: g.speed, mine: g.mine, people: l }; }
-/** 아무도 안 들어와도 판을 앞으로 돌린다 */
-export async function tick(db, w, now) { const l = await db.q("select id from hex.games where status = 'on'"); let n = 0; for (const { id } of l)
-    await db.tx(async (q) => { const [g] = await q("select id, speed, at_ms, state from hex.games where id = $1 and status = 'on' for update skip locked", [id]); if (!g)
-        return; const s = wake(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms)) {
+async function lobby(q, id, u, now) { const [g] = await q('select id, round, no, status from hex.games where id = $1', [id]), l = await q('select u.name, s.c, s.u = $2 as me from hex.seats s join hex.users u on u.id = s.u where s.g = $1 order by s.u', [id, u]); if (!g || !l.some(x => x.me))
+    no('들어가 있지 않은 서버야'); return { g: g.id, on: g.status !== 'open', no: g.no, open: opens(g.round), left: opens(g.round) - now, people: l }; }
+/** 1분마다: 일정대로 서버를 열고, 아무도 안 들어와도 게임을 앞으로 돌린다 */
+export async function tick(db, w, now) { await plan(db, w, now); const l = await db.q("select id from hex.games where status = 'on'"); let n = 0; for (const { id } of l)
+    await db.tx(async (q) => { const [g] = await q("select id, round, speed, at_ms, state from hex.games where id = $1 and status = 'on' for update skip locked", [id]); if (!g)
+        return; const s = wake(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms) || s.winner >= 0) {
         await save(q, id, s, at);
         n++;
     } }); return { ok: true, n }; }

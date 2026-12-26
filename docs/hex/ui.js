@@ -262,6 +262,12 @@ let net = null, room = null, busy = false, touched = 0, late = false;
 const asked = new Set();
 /** 게임 시간 t초를 실제 시간 글로 */
 const wait = (t) => { const v = net ? t * net.speed : t; return v < 90 ? `${Math.ceil(v)}초` : v < 5400 ? `${Math.round(v / 60)}분` : v < 172800 ? `${(v / 3600).toFixed(v < 36000 ? 1 : 0).replace('.0', '')}시간` : `${(v / 86400).toFixed(1).replace('.0', '')}일`; };
+/** 실제 시간 ms를 글로: 11일 4시간, 5시간 20분, 3분 */
+const left = (ms) => { const m = Math.max(1, Math.ceil(ms / 6e4)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d}일${h ? ` ${h}시간` : ''}` : h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`; };
+/** 실제 시각을 글로(한국 시각): 1월 9일 토요일 저녁 8시 */
+const when = (ms) => { const d = new Date(ms + 9 * 36e5), h = d.getUTCHours(); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${'일월화수목금토'[d.getUTCDay()]}요일 ${h >= 18 ? '저녁' : h >= 12 ? '오후' : '오전'} ${h % 12 || 12}시`; };
+/** 서버 이름: 여는 날과 번호 */
+const nick = (open, no) => { const d = new Date(open + 9 * 36e5); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${no}서버`; };
 /** 걸어둔 예약. 혼자 할 때는 내 판에 바로 들어 있다 */
 const plans = () => net ? net.view.orders : S?.orders?.[0] ?? [];
 const jail = () => S.players[0];
@@ -278,7 +284,7 @@ function take(r, first = false) {
         return;
     const v = r.view, had = net?.g === r.g ? net.news : r.seen, on = selArmy;
     S = unpack(w, v);
-    net = { g: r.g, speed: r.speed, code: r.code, now: r.now, got: performance.now(), news: Math.max(had, ...v.news.map(n => n.t)), view: v };
+    net = { g: r.g, speed: r.speed, no: r.no, open: r.open, till: r.till, now: r.now, got: performance.now(), news: Math.max(had, ...v.news.map(n => n.t)), view: v };
     met = new Set(v.players.filter(p => p.known && p.id).map(p => p.id));
     if (!S.armies.some(a => a.id === on))
         selArmy = -1;
@@ -287,7 +293,7 @@ function take(r, first = false) {
         say(r.why, 'b');
     if (first) {
         const away = (v.t - r.seen) * net.speed;
-        if (fresh.length && away > 600) {
+        if (fresh.length && away > 600 && v.winner < 0) {
             put('awayB', `<p class="note">${wait(v.t - r.seen)} 동안 있었던 일이야</p><ul>${fresh.slice(-20).reverse().map(n => `<li>${tale(n)} <small>${wait(v.t - n.t)} 전</small></li>`).join('')}</ul>`);
             $('away').showModal();
         }
@@ -351,13 +357,13 @@ async function lobbyView(r) {
         put('netB', '<p class="note">이 게임 전용 이름과 비밀번호야. 다른 곳에서 쓰는 비밀번호는 넣지 마.</p><form id="lf"><input id="ln" placeholder="이름 (2~10글자)" autocomplete="username" maxlength="10"><input id="lp" type="password" placeholder="비밀번호 (6글자 이상)" autocomplete="current-password" maxlength="60"><div class="row"><button class="bar go" data-a="login"><span>로그인</span></button><button type="button" class="bar " data-a="join"><span>처음이야, 가입</span></button></div></form>');
         return;
     }
-    if (r?.code && !r.on)
+    if (r?.people && !r.on)
         room = r;
     if (room) {
         const p = room.people, me = p.find(x => x.me);
         pickAt = me.c;
         dirty = true;
-        put('netB', `<p>초대 코드 <b class="code">${room.code}</b></p><p class="note">${room.speed > 100 ? '1~2주 판' : '하루 판'} · 사람 ${p.length}명, 나머지는 AI가 채워서 12나라야</p><ul class="who">${p.map(x => `<li><b>${esc(x.name)}</b><span>${x.c >= 0 ? w.place(x.c) : '시작 땅 고르는 중'}</span></li>`).join('')}</ul><p>${me.c < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 안 고르면 아무 데나 잡아 줘' : '다른 땅을 누르면 바꿀 수 있어'}</p><div class="row">${room.mine ? '<button class="bar go" data-a="start"><span>시작하기</span></button>' : '<span class="note">방장이 시작하면 자동으로 들어가</span>'}<button class="bar " data-a="quit"><span>${room.mine ? '방 없애기' : '나가기'}</span></button></div>`);
+        put('netB', `<p class="big">${nick(room.open, room.no)}</p><p><b>${room.left > 0 ? `${left(room.left)} 뒤 열려` : '여는 중이야'}</b></p><p class="note">신청한 사람 ${p.length}명. 빈자리는 AI가 채워서 12나라로 시작해</p><ul class="who">${p.map(x => `<li><b>${esc(x.name)}</b><span>${x.c >= 0 ? w.place(x.c) : '시작 땅 고르는 중'}</span></li>`).join('')}</ul><p>${me.c < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 안 고르면 아무 데나 잡아 줘' : '다른 땅을 누르면 바꿀 수 있어. 이 창은 닫아도 돼'}</p><div class="row"><button class="bar" data-a="again"><span>서버 목록</span></button><button class="bar" data-a="quit"><span>신청 취소</span></button></div>`);
         return;
     }
     const l = await ask('list');
@@ -369,7 +375,8 @@ async function lobbyView(r) {
         put('netB', `<p>${esc(l.why ?? '')}</p><button class="bar " data-a="again"><span>다시 해보기</span></button>`);
         return;
     }
-    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => `<li><span>${g.speed > 100 ? '1~2주 판' : '하루 판'} · ${g.people}명 · ${g.status === 'open' ? '대기 중' : g.status === 'on' ? '진행 중' : '끝남'}</span><button class="bar " data-a="open" data-g="${g.id}" data-s="${g.status}"><span>들어가기</span></button></li>`).join('')}</ul>` : '<p class="note">아직 들어간 판이 없어</p>'}<div class="row"><button class="bar go" data-a="make" data-v="150"><span>1~2주 판 만들기</span></button><button class="bar " data-a="make" data-v="15"><span>하루 판 만들기</span></button></div><form id="cf" class="row"><input id="cc" placeholder="초대 코드" maxlength="6" autocapitalize="characters"><button class="bar " data-a="enter"><span>참가</span></button></form><button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
+    const now = l.now, on = l.games.some(g => g.status !== 'done');
+    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => { const wait = g.status === 'open', done = g.status === 'done', can = g.mine || !done && g.people < l.most; return `<li><div><b>${nick(g.open, g.no)}</b><span>${done ? `끝났어. ${g.win ? '내가 이겼어!' : `${esc(g.won)} 승리`}` : wait ? `${left(g.open - now)} 뒤 열려` : `${left(g.till - now)} 뒤 끝나`}</span>${done ? '' : `<span>${wait ? '신청' : '사람'} ${g.people}/${l.most}명${g.mine ? wait ? ', 신청했어' : ', 하는 중이야' : ''}</span>`}</div>${can ? `<button class="bar ${done ? '' : 'go'}" data-a="${g.mine && !wait ? 'open' : 'enter'}" data-g="${g.id}"><span>${done ? '결과 보기' : !wait ? '들어가기' : g.mine ? '땅 고르기' : '신청하기'}</span></button>` : done ? '' : '<span>다 찼어</span>'}</li>`; }).join('')}</ul>` : ''}<p class="note">${l.games.some(g => g.status === 'open') ? '신청하면 시작할 땅을 미리 고를 수 있어' : `${on ? '' : '지금은 열린 서버가 없어. '}다음 서버는 ${when(l.next)}에 열려. 하루 전부터 신청하고 시작할 땅을 고를 수 있어`}</p><button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
 }
 $('net').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
@@ -387,17 +394,20 @@ $('net').addEventListener('click', async (e) => {
         return;
     }
     if (a === 'again') {
+        room = null;
+        pickAt = -1;
+        dirty = true;
         lobbyView();
         return;
     }
     busy = true;
     b.setAttribute('disabled', '');
-    const r = a === 'login' || a === 'join' ? await ask(a, { name: val('ln'), pw: val('lp') }) : a === 'make' ? await ask('make', { speed: +b.dataset.v }) : a === 'enter' ? await ask('enter', { code: val('cc') }) : a === 'open' ? b.dataset.s === 'open' ? await ask('lobby', { g: +b.dataset.g }) : { ok: true, g: +b.dataset.g, on: true } : a === 'start' || a === 'quit' ? await ask(a, { g: room.g }) : await ask(a);
+    const r = a === 'login' || a === 'join' ? await ask(a, { name: val('ln'), pw: val('lp') }) : a === 'enter' ? await ask('enter', { g: +b.dataset.g }) : a === 'open' ? { ok: true, g: +b.dataset.g, on: true } : a === 'quit' ? await ask(a, { g: room.g }) : await ask(a);
     busy = false;
     b.removeAttribute('disabled');
     if (!r.ok) {
         say(r.why, 'b');
-        if (!signed())
+        if (!signed() || a === 'enter')
             lobbyView();
         return;
     }
@@ -405,8 +415,11 @@ $('net').addEventListener('click', async (e) => {
         sign(r.key);
     if (a === 'logout')
         sign('');
-    if (a === 'quit')
+    if (a === 'quit') {
         room = null;
+        pickAt = -1;
+        dirty = true;
+    }
     if (r.on && r.g) {
         join(r.g);
         return;
@@ -417,11 +430,13 @@ async function join(g) { room = null; clear(); net = null; await pull(true, g); 
     return; coach = 9; document.body.classList.remove('title', 'net'); document.body.classList.add('live'); running = true; touched = performance.now(); if (jail().capital >= 0)
     centre(jail().capital, small() ? 1.15 : 1.5); board(); if (S && (S.winner >= 0 || !jail().alive))
     over(); }
+let polled = 0;
 setInterval(async () => { if (net && S && S.winner < 0) {
     if (performance.now() - net.got > often())
         pull();
 }
-else if (room && !busy && document.body.classList.contains('net')) {
+else if (room && !busy && document.body.classList.contains('net') && performance.now() - polled > (room.left > 3e5 ? 1e4 : 2500)) {
+    polled = performance.now();
     const r = await ask('lobby', { g: room.g });
     if (!room)
         return;
@@ -457,7 +472,7 @@ function board() {
         castle();
     const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands);
     put('rankT', `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
-    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 6 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : ''));
+    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 6 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
     const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
     put('mineL', (ar.map(a => `<button data-m="${a.id}" aria-pressed="${selArmy === a.id}">${ico('flag')}<span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '머무는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}">${ico('tower')}<span>${w.place(i)} 수비탑</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}" aria-label="예약 취소">${ico('clock')}<span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
     put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));
@@ -654,7 +669,7 @@ function events() {
 const span = () => net ? wait(S.t) : clock(S.t);
 function over() { if (!running)
     return; running = false; if (!net)
-    localStorage.removeItem(KEY); const p = S.players[0], win = S.winner === 0; put('endT', win ? '승리!' : p.alive ? '패배' : '멸망'); put('endB', win ? `${span()} 만에 땅 ${p.lands}칸을 차지했어.` : S.winner > 0 ? `${esc(S.players[S.winner].name)}이 땅 ${S.players[S.winner].lands}칸을 차지했어.` : `${span()} 동안 버텼어.`); $('end').showModal(); }
+    localStorage.removeItem(KEY); const p = S.players[0], win = S.winner === 0; put('endT', win ? '승리!' : p.alive ? '패배' : '멸망'); const q = S.players[Math.max(0, S.winner)], end = !!net?.till && q.lands < goalNow(w, S.t); put('endB', S.winner >= 0 && end ? `서버가 끝날 때 ${win ? '내' : `${esc(q.name)}의`} 땅이 ${num(q.lands)}칸으로 제일 많았어.` : win ? `${span()} 만에 땅 ${p.lands}칸을 차지했어.` : S.winner > 0 ? `${esc(q.name)}이 땅 ${q.lands}칸을 차지했어.` : `${span()} 동안 버텼어.`); lab($('eNew'), net ? '서버 목록으로' : '새 판'); $('end').showModal(); }
 /* ---------- 조작 ---------- */
 function cellAt(px, py) { let k = view.cellOf(...view.land(px, py)); if (k < 0)
     return -1; let i = view.at[k]; if (i >= 0 && view.hgt[i] > 3) {
@@ -1022,10 +1037,10 @@ else {
 $('pause').onclick = () => { if (net || !S || S.winner >= 0)
     return; running = !running; dirty = true; board(); };
 $('menu').onclick = () => { if (!net)
-    running = false; board(); put('mCode', net ? `초대 코드 <b class="code">${net.code}</b>` : ''); $('mBell').hidden = !net || !('Notification' in window) || Notification.permission !== 'default'; $('mQuit').hidden = !net; lab($('mNew'), net ? '판 목록으로' : '그만두고 새로 하기'); $('mn').showModal(); };
+    running = false; board(); put('mCode', net?.till ? `${nick(net.open, net.no)}. ${when(net.till)}에 끝나` : ''); $('mBell').hidden = !net || !('Notification' in window) || Notification.permission !== 'default'; $('mQuit').hidden = !net; lab($('mNew'), net ? '서버 목록으로' : '그만두고 새로 하기'); $('mn').showModal(); };
 $('mGo').onclick = () => { $('mn').close(); running = true; board(); };
 $('mBell').onclick = async () => { const p = await Notification.requestPermission(); $('mBell').hidden = true; say(p === 'granted' ? '이 창이 떠 있는 동안 공격받으면 알려줄게' : '알림이 꺼져 있어'); };
-$('mQuit').onclick = async () => { if (!net || !confirm('정말 이 판에서 나갈까? 내 나라는 AI가 맡고, 되돌릴 수 없어.'))
+$('mQuit').onclick = async () => { if (!net || !confirm('정말 이 서버에서 나갈까? 내 나라는 AI가 맡고, 이 서버에는 다시 못 들어와.'))
     return; const r = await ask('quit', { g: net.g }); $('mn').close(); if (r.ok)
     out();
 else

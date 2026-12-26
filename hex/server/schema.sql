@@ -5,8 +5,7 @@ create table hex.users (id bigint generated always as identity primary key, name
 create unique index users_name on hex.users (lower(name));
 create table hex.sessions (key text primary key, u bigint not null references hex.users on delete cascade, till_ms bigint not null);
 create index sessions_u on hex.sessions (u);
-create table hex.games (id bigint generated always as identity primary key, code text not null unique, host bigint not null references hex.users, status text not null default 'open', speed int not null, level int not null, at_ms bigint not null default 0, state text, made timestamptz not null default now(), done timestamptz);
-create index games_host on hex.games (host);
+create table hex.games (id bigint generated always as identity primary key, round int, no int, status text not null default 'open', speed int not null, level int not null, at_ms bigint not null default 0, state text, made timestamptz not null default now(), done timestamptz, unique (round, no)); -- round: 몇 번째 서버 일정, no: 1서버, 2서버
 create index games_on on hex.games (status) where status = 'on';
 create table hex.seats (g bigint not null references hex.games on delete cascade, u bigint not null references hex.users on delete cascade, p int not null default -1, c int not null default -1, seen_ms bigint not null default 0, primary key (g, u));
 create index seats_u on hex.seats (u);

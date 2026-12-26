@@ -3,7 +3,7 @@ import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute
 import { runAI } from './ai.js';
 export interface News { t: number; k: string; by: number; at: number; n: number; b?: number }
 export interface Order { id: number; k: 'build' | 'send'; c: number; b: number; path?: number[]; q?: number; at?: number }
-export interface Online extends State { news: Record<number, News[]>; orders: Record<number, Order[]>; met: Record<number, number[]>; oid: number }
+export interface Online extends State { /** 스스로 나간 사람(다시 못 들어온다) */ gone?: number[]; news: Record<number, News[]>; orders: Record<number, Order[]>; met: Record<number, number[]>; oid: number }
 export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
 export type Cmd = { k: string; c?: number; b?: number; id?: number; n?: number; q?: number; wait?: number; path?: number[]; list?: Cmd[] };
 export function open(w: World, seats: { c: number; name: string }[], seed: number, level: number): Online { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length) as Online; s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }

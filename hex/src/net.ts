@@ -8,7 +8,7 @@ let key = ''; try { key = localStorage.getItem(KEEP) ?? ''; } catch { /* 못 읽
 export const signed = () => !!key;
 export function sign(k: string) { key = k; try { k ? localStorage.setItem(KEEP, k) : localStorage.removeItem(KEEP); } catch { /* 이번에만 */ } }
 export interface Person { name: string; c: number; me: boolean }
-export interface Reply { ok: boolean; why?: string; key?: string; name?: string; g?: number; on?: boolean; code?: string; speed?: number; mine?: boolean; people?: Person[]; games?: { id: number; code: string; status: string; speed: number; mine: boolean; people: number }[]; now?: number; at?: number; seen?: number; view?: Peek }
+export interface Reply { ok: boolean; why?: string; key?: string; name?: string; g?: number; on?: boolean; no?: number; open?: number; till?: number; left?: number; next?: number; most?: number; speed?: number; people?: Person[]; games?: { id: number; no: number; status: string; mine: boolean; people: number; open: number; till: number; won: string; win: boolean }[]; now?: number; at?: number; seen?: number; view?: Peek }
 export async function ask(a: string, more: { [k: string]: unknown; cmd?: Cmd } = {}): Promise<Reply> {
   try { const r = await fetch(LOCAL ? '/api' : BASE, { method: 'POST', headers: { 'content-type': 'application/json', ...(LOCAL ? {} : { apikey: API }) }, body: JSON.stringify({ a, key, ...more }) }), j = await r.json(); if (!j.ok && j.why === '다시 로그인해줘') sign(''); return 'ok' in j ? j : { ok: false, why: '서버가 잠깐 쉬고 있어' }; } catch { return { ok: false, why: '서버에 연결이 안 돼. 인터넷을 확인해줘' }; }
 }
