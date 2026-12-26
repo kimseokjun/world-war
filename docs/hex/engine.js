@@ -12,6 +12,8 @@ export const RULES = {
     hour: 24, // 1~2주 판에서 1시간이 게임 시간으로 몇 초인지. 자원은 1시간 단위로 적는다
     // 건물 값 [목재, 석재, 금], 짓는 초, 지을 수 있는 시대. 막사, 농장, 수비탑, 성벽, 시장, 벌목장, 채석장. 지을 때마다 more만큼 비싸진다(성벽은 늘 같다)
     cost: [[0, 0, 0], [60, 30, 0], [40, 10, 0], [40, 60, 20], [20, 30, 0], [50, 50, 0], [0, 30, 0], [30, 0, 0]], time: [0, 15, 10, 15, 8, 12, 8, 8], need: [0, 0, 1, 2, 1, 2, 0, 0], more: .2, crew: 2, // crew: 한 나라가 동시에 지을 수 있는 수
+    // 시대마다 지을 수 있는 건물 수(위와 같은 차례). 뺏은 건물도 세지만, 넘쳐도 그대로 쓴다
+    max: [[], [1, 2, 3, 4, 5, 7, 9, 12], [0, 2, 4, 6, 8, 10, 13, 16], [0, 0, 3, 5, 8, 11, 15, 20], [0, 8, 12, 18, 25, 35, 45, 60], [0, 0, 3, 5, 7, 9, 12, 15], [2, 4, 6, 8, 10, 12, 15, 18], [2, 4, 6, 8, 10, 12, 15, 18]],
     keep: 10, work: 10, town: 5, yield: [[0, 0, 1], [0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 0, .5]], coin: 2, stock: [100, 60, 0], buy: 2, loot: .5, // 1시간마다: 성채, 전용 건물, 도시 금, 지형별 땅 한 칸. 금이 나오는 시대, 처음 자원, 목재·석재 1을 사는 금, 성채를 뺏으면 가져가는 몫
     // 성채를 올리는 값과 시간(시간 단위)
     era: [[0, 0, 0, 0], [200, 100, 0, 1], [700, 500, 0, 2], [1800, 1800, 1200, 3], [4000, 5000, 4000, 5], [9000, 11000, 12000, 7], [16000, 20000, 28000, 9], [28000, 36000, 55000, 12]],
@@ -266,7 +268,7 @@ export function reroute(w, s, o, id, path) { const a = s.armies.find(q => q.id =
     return false; if (a.fight)
     a.n *= 1 - RULES.retreat; const same = a.path[a.i + 1] === path[1]; a.path = [...path]; a.i = 0; if (!same)
     a.p = 0; a.fight = false; a.back = false; return true; }
-const count = (s, o, k) => { let n = 0; s.bld.forEach((b, i) => { if (b === k && s.owner[i] === o)
+export const count = (s, o, k) => { let n = 0; s.bld.forEach((b, i) => { if (b === k && s.owner[i] === o)
     n++; }); return n; };
 export const price = (s, o, k) => RULES.cost[k].map(n => Math.round(n * (k === 4 ? 1 : 1 + RULES.more * count(s, o, k))));
 /** 모자란 자원을 글로. 넉넉하면 빈 글자 */
@@ -277,6 +279,8 @@ const pay = (p, c) => { for (let i = 0; i < 3; i++)
 export const crew = (p) => p.crew ?? RULES.crew;
 export const working = (s, o) => { let n = 0; s.ready.forEach((t, i) => { if (t > s.t && s.bld[i] && s.owner[i] === o)
     n++; }); return n; };
+/** 이 시대에 지을 수 있는 수를 다 채웠으면 까닭을 돌려준다. extra는 예약해 둔 수 */
+export const full = (s, o, k, extra = 0) => { const e = s.players[o].era, m = RULES.max[k][e]; return count(s, o, k) + extra < m ? '' : `${ERAS[e]} 시대엔 ${BUILD[k]} ${m}개까지야${e < ERAS.length - 1 ? `. ${ERAS[e + 1]}부터 ${RULES.max[k][e + 1]}개` : ''}`; };
 /** 기다리면 풀리는 까닭인가(자원이나 건설 자리) */
 export const soon = (e) => e.endsWith('모자라') || e.endsWith('다 찼어');
 /** 지을 수 없으면 까닭을, 지을 수 있으면 빈 글자를 돌려준다. 기다리면 되는 것은 soon으로 가른다 */
@@ -291,6 +295,9 @@ export function why(w, s, o, c, k) {
     if (s.bld[c])
         return '이미 건물이 있어';
     void w;
+    const f = full(s, o, k);
+    if (f)
+        return f;
     return working(s, o) >= crew(p) ? `건설 자리 ${crew(p)}개가 다 찼어` : lack(p, price(s, o, k));
 }
 export function build(w, s, o, c, k) { if (s.winner >= 0 || why(w, s, o, c, k))

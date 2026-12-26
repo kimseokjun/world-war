@@ -1,4 +1,4 @@
-import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall } from './engine.js';
+import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w, s, dt) { let done = false; for (const p of s.players)
     if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) {
@@ -56,7 +56,7 @@ export function think(w, s, me) {
         const l = [[6, 30, back], [7, 30, back], [2, 40, i => edge(i) ? 0 : RULES.farm[w.t[i]] + rand(s)], [5, 30, back], [1, 80, i => edge(i) ? 0 : Math.min(...base.map(c => dist(w, c, i)))]];
         if (foesNear.length)
             l.push([3, 45, front]);
-        const todo = l.filter(([k, per]) => p.era >= RULES.need[k] && p.has[k] < p.lands / per + (k > 4 ? 1 : 0)).sort(() => rand(s) - .5)[0];
+        const todo = l.filter(([k, per]) => p.era >= RULES.need[k] && p.has[k] < p.lands / per + (k > 4 ? 1 : 0) && !atMax(s, me, k)).sort(() => rand(s) - .5)[0];
         if (todo) {
             const [k, , ok] = todo, c = pick(ok);
             if (c >= 0 && !why(w, s, me, c, k))

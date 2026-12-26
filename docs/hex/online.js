@@ -1,5 +1,5 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, soon, raiseEra, whyEra, trade, ERAS } from './engine.js';
+import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, bases, tally, here, leg, split, soon, raiseEra, whyEra, trade, full, ERAS } from './engine.js';
 import { runAI } from './ai.js';
 export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
 export function open(w, seats, seed, level) { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length); s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
@@ -145,6 +145,9 @@ export function act(w, s, o, m) {
     if (m.k === 'build') {
         if (!cell(w, m.c) || ![1, 2, 3, 4, 5, 6, 7].includes(m.b))
             return '거기엔 못 지어';
+        const r = l.filter(q => q.k === 'build' && q.b === m.b).length, lim = r && s.players[o].era >= RULES.need[m.b] ? full(s, o, m.b, r) : '';
+        if (lim)
+            return `${lim} (예약 ${r}개 포함)`;
         const e = why(w, s, o, m.c, m.b);
         if (!e) {
             build(w, s, o, m.c, m.b);

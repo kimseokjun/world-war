@@ -1,4 +1,4 @@
-import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall } from './engine.js';
+import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w: World, s: State, dt: number) { let done = false; for (const p of s.players) if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) { p.think = EVERY[s.level] * (.8 + rand(s) * .4); think(w, s, p.id); done = true; } }
 /** 한 나라가 한 번 생각한다: 막기, 짓기, 빈 땅 먹기, 이웃 치기 */
@@ -16,7 +16,7 @@ export function think(w: World, s: State, me: number) {
     const pick = (ok: (i: number) => number) => { let b = -1, t = 0; for (let k = 0; k < 60; k++) { const i = Math.floor(rand(s) * w.n); if (!mine(i) || s.cut[i] || s.bld[i] || i === p.capital) continue; const v = ok(i); if (v > t) { t = v; b = i; } } return b; };
     const edge = (i: number) => w.near[i].filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j)).length, back = (i: number) => edge(i) ? 0 : 1 + rand(s), front = (i: number) => edge(i) && ![...w.ring(i)].some(([j, d]) => d <= 3 && s.bld[j] === 3 && mine(j)) ? 1 + rand(s) : 0;
     const l: [number, number, (i: number) => number][] = [[6, 30, back], [7, 30, back], [2, 40, i => edge(i) ? 0 : RULES.farm[w.t[i]] + rand(s)], [5, 30, back], [1, 80, i => edge(i) ? 0 : Math.min(...base.map(c => dist(w, c, i)))]]; if (foesNear.length) l.push([3, 45, front]);
-    const todo = l.filter(([k, per]) => p.era >= RULES.need[k] && p.has[k] < p.lands / per + (k > 4 ? 1 : 0)).sort(() => rand(s) - .5)[0]; if (todo) { const [k, , ok] = todo, c = pick(ok); if (c >= 0 && !why(w, s, me, c, k)) build(w, s, me, c, k); }
+    const todo = l.filter(([k, per]) => p.era >= RULES.need[k] && p.has[k] < p.lands / per + (k > 4 ? 1 : 0) && !atMax(s, me, k)).sort(() => rand(s) - .5)[0]; if (todo) { const [k, , ok] = todo, c = pick(ok); if (c >= 0 && !why(w, s, me, c, k)) build(w, s, me, c, k); }
     if (s.towers.length) { const t = s.towers.filter(mine), c = t[Math.floor(rand(s) * t.length)]; if (c !== undefined) {
       const l = [...w.ring(c)].filter(([i, d]) => d && d < 3 && mine(i) && !s.bld[i] && i !== p.capital && edge(i)).slice(0, 2); for (const [i] of l) if (p.has[4] < p.has[3] * 4) build(w, s, me, i, 4);
       const near = [...w.ring(c)].some(([i, d]) => d <= 3 && edge(i)), want = near ? p.limit * .25 / Math.max(3, t.length) : 0; if (s.troops[c] > want * 1.6 + 5) { empty(s, me, c); free = p.pool - keep; }

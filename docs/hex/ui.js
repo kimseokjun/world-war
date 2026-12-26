@@ -1,4 +1,4 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
@@ -473,7 +473,7 @@ function castle() {
     if (!S)
         return;
     const p = S.players[0], n = p.era + 1, c = RULES.era[n], e = whyEra(S, 0);
-    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? '' : 'full'}" style="--k:${Math.min(100, Math.floor(p.res[k] / c[k] * 100))}">${ico(['wood', 'stone', 'gold'][k])}<span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li style="--k:0">${ico('clock')}<span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
+    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><p class="more"><b>더 지을 수 있어</b> ${[6, 7, 1, 2, 3, 4, 5].filter(k => RULES.max[k][n] > RULES.max[k][p.era]).map(k => `<span>${BUILD[k]} ${RULES.max[k][p.era] ? RULES.max[k][p.era] + '→' : ''}${RULES.max[k][n]}</span>`).join(' ')}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? '' : 'full'}" style="--k:${Math.min(100, Math.floor(p.res[k] / c[k] * 100))}">${ico(['wood', 'stone', 'gold'][k])}<span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li style="--k:0">${ico('clock')}<span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
     const b = $('cUp');
     b.hidden = !c || !!p.up;
     b.disabled = !!e;
@@ -506,7 +506,7 @@ function dockView() {
     const lines = draw && draw.length > 1 ? [draw] : ways, src = Math.floor((a ? a.n : p.pool) * ratio / Math.max(1, lines.length)), path = lines[0], b = sel >= 0 ? S.bld[sel] : 0;
     let h = '';
     if (mode2)
-        h = `<b>${BUILD[mode2]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>. 짓는 중 ${working(S, 0)}/${crew(p)}<br><small>${INFO[mode2].replace('#', speed(RULES.work / RULES.hour))}</small>`;
+        h = `<b>${BUILD[mode2]} ${count(S, 0, mode2)}/${RULES.max[mode2][p.era]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>. 짓는 중 ${working(S, 0)}/${crew(p)}<br><small>${INFO[mode2].replace('#', speed(RULES.work / RULES.hour))}</small>`;
     else if (menu)
         h = `무엇을 지을까? 짓는 중 <b>${working(S, 0)}/${crew(p)}</b> · 더 누르면 예약돼`;
     else if (lines.length && src < 1)
@@ -551,10 +551,11 @@ function dockView() {
     show('kinds', !calm && !(mode2 && small()));
     document.body.classList.toggle('building', !calm);
     show('none', !calm || sel >= 0 || !!a || !!way);
-    document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k]; const cs = no ? ERAS[RULES.need[k]] + '부터' : m.map((n, g) => n ? `<span class="g${g}"><i></i><u>${brief(n)}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
+    document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k], have = count(S, 0, k), most = RULES.max[k][p.era], done = !no && have >= most, em = q.querySelector('em'), ct = no ? '' : `${have}/${most}`; if (em.textContent !== ct)
+        em.textContent = ct; q.classList.toggle('done', done); const cs = no ? ERAS[RULES.need[k]] + '부터' : done ? '꽉 참' : m.map((n, g) => n ? `<span class="g${g}"><i></i><u>${brief(n)}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
         sm.dataset.h = cs;
         sm.innerHTML = cs;
-    } q.setAttribute('aria-label', `${BUILD[k]}, ${no ? cs : cost2(m)}`); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !!lack(p, m)); });
+    } q.setAttribute('aria-label', `${BUILD[k]}, ${no ? cs : `${have}/${most}개, ${done ? cs : cost2(m)}`}`); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !done && !!lack(p, m)); });
     $('zm').style.bottom = small() ? $('dock').offsetHeight + 24 + 'px' : '';
     $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
@@ -973,7 +974,10 @@ for (const k of [0, 1])
     else
         trade(S, 0, k, n); board(); };
 $('open').onclick = () => { menu = true; ways = []; board(); };
-document.querySelectorAll('#kinds button').forEach(b => b.onclick = () => { mode2 = +b.dataset.k; if (sel >= 0)
+document.querySelectorAll('#kinds button').forEach(b => b.onclick = () => { const f = S && full(S, 0, +b.dataset.k); if (f) {
+    say(f, 'b');
+    return;
+} mode2 = +b.dataset.k; if (sel >= 0)
     place(sel); sel = -1; dirty = true; board(); });
 $('put').onclick = () => { if (!S)
     return; const q = reach(sel); if (q && S.bld[sel] !== 3) {
