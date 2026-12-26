@@ -16,7 +16,7 @@ function put(id, h) { const e = $(id); if (e.dataset.h !== h) {
     e.dataset.h = h;
     e.innerHTML = h;
 } }
-function say(t, c = '') { const d = document.createElement('p'); d.textContent = t; d.className = c; $('log').append(d); while ($('log').children.length > 3)
+function say(t, c = '') { const d = document.createElement('p'); d.textContent = t; d.className = c; $('log').append(d); while ($('log').children.length > (small() ? 2 : 3))
     $('log').firstChild.remove(); setTimeout(() => d.remove(), 4200); }
 function mix(a, b, t) { const p = (h) => h[0] === '#' ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) : h.match(/\d+/g).map(Number), x = p(a), y = p(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join()})`; }
 const memo = new Map(), paint = (k, f) => { let v = memo.get(k); if (!v)
@@ -148,7 +148,7 @@ function render(now) {
             }
 }
 function tri(a, b, c, d, e, f) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.lineTo(e, f); g.fill(); }
-function pill(x, y, a, b, c, on = false) { g.beginPath(); g.roundRect(x - a / 2, y - b / 2, a, b, 6); g.fillStyle = c; g.fill(); g.lineWidth = on ? 2.5 : 1.5; g.strokeStyle = on ? '#ffd23f' : '#fff'; g.stroke(); }
+function pill(x, y, a, b, c, on = false) { const l = x - a / 2, r = x + a / 2, t = y - b / 2, d = y + b / 2, k = b * .32; g.beginPath(); g.moveTo(l, t); g.lineTo(r, t); g.lineTo(r + k, y); g.lineTo(r, d); g.lineTo(l, d); g.lineTo(l - k, y); g.closePath(); g.lineJoin = 'miter'; g.lineWidth = on ? 6 : 4.5; g.strokeStyle = '#27100e'; g.stroke(); g.fillStyle = c; g.fill(); g.lineWidth = on ? 3 : 1.8; g.strokeStyle = on ? '#fff3b0' : '#e2b04a'; g.stroke(); }
 /** 말 머리 */
 const HORSE = new Path2D('M6 22 C6 16 9 14 9 11 L4 12 L2 9 C5 7 7 4 11 3 L12 0 L14 3 C19 5 21 11 20 22 Z');
 /** 부대가 떠날 수 있는 막사의 깃발. (x, y)는 깃대 아래 */
@@ -343,12 +343,12 @@ function out() { net = null; room = null; document.body.classList.remove('live')
 async function lobbyView(r) {
     document.body.classList.add('net');
     if (!reachable) {
-        put('netB', `<p>온라인은 웹 주소에서만 돼.</p><a class="btn go" href="${WEB}" target="_blank" rel="noopener">웹에서 열기</a>`);
+        put('netB', `<p>온라인은 웹 주소에서만 돼.</p><a class="bar go" href="${WEB}" target="_blank" rel="noopener"><span>웹에서 열기</span></a>`);
         return;
     }
     if (!signed()) {
         room = null;
-        put('netB', '<p class="note">이 게임 전용 이름과 비밀번호야. 다른 곳에서 쓰는 비밀번호는 넣지 마.</p><form id="lf"><input id="ln" placeholder="이름 (2~10글자)" autocomplete="username" maxlength="10"><input id="lp" type="password" placeholder="비밀번호 (6글자 이상)" autocomplete="current-password" maxlength="60"><div class="row"><button class="go" data-a="login">로그인</button><button type="button" data-a="join">처음이야, 가입</button></div></form>');
+        put('netB', '<p class="note">이 게임 전용 이름과 비밀번호야. 다른 곳에서 쓰는 비밀번호는 넣지 마.</p><form id="lf"><input id="ln" placeholder="이름 (2~10글자)" autocomplete="username" maxlength="10"><input id="lp" type="password" placeholder="비밀번호 (6글자 이상)" autocomplete="current-password" maxlength="60"><div class="row"><button class="bar go" data-a="login"><span>로그인</span></button><button type="button" class="bar " data-a="join"><span>처음이야, 가입</span></button></div></form>');
         return;
     }
     if (r?.code && !r.on)
@@ -357,7 +357,7 @@ async function lobbyView(r) {
         const p = room.people, me = p.find(x => x.me);
         pickAt = me.c;
         dirty = true;
-        put('netB', `<p>초대 코드 <b class="code">${room.code}</b></p><p class="note">${room.speed > 100 ? '1~2주 판' : '하루 판'} · 사람 ${p.length}명, 나머지는 AI가 채워서 12나라야</p><ul class="who">${p.map(x => `<li><b>${esc(x.name)}</b><span>${x.c >= 0 ? w.place(x.c) : '시작 땅 고르는 중'}</span></li>`).join('')}</ul><p>${me.c < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 안 고르면 아무 데나 잡아 줘' : '다른 땅을 누르면 바꿀 수 있어'}</p><div class="row">${room.mine ? '<button class="go" data-a="start">시작하기</button>' : '<span class="note">방장이 시작하면 자동으로 들어가</span>'}<button data-a="quit">${room.mine ? '방 없애기' : '나가기'}</button></div>`);
+        put('netB', `<p>초대 코드 <b class="code">${room.code}</b></p><p class="note">${room.speed > 100 ? '1~2주 판' : '하루 판'} · 사람 ${p.length}명, 나머지는 AI가 채워서 12나라야</p><ul class="who">${p.map(x => `<li><b>${esc(x.name)}</b><span>${x.c >= 0 ? w.place(x.c) : '시작 땅 고르는 중'}</span></li>`).join('')}</ul><p>${me.c < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 안 고르면 아무 데나 잡아 줘' : '다른 땅을 누르면 바꿀 수 있어'}</p><div class="row">${room.mine ? '<button class="bar go" data-a="start"><span>시작하기</span></button>' : '<span class="note">방장이 시작하면 자동으로 들어가</span>'}<button class="bar " data-a="quit"><span>${room.mine ? '방 없애기' : '나가기'}</span></button></div>`);
         return;
     }
     const l = await ask('list');
@@ -366,10 +366,10 @@ async function lobbyView(r) {
             lobbyView();
             return;
         }
-        put('netB', `<p>${esc(l.why ?? '')}</p><button data-a="again">다시 해보기</button>`);
+        put('netB', `<p>${esc(l.why ?? '')}</p><button class="bar " data-a="again"><span>다시 해보기</span></button>`);
         return;
     }
-    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => `<li><span>${g.speed > 100 ? '1~2주 판' : '하루 판'} · ${g.people}명 · ${g.status === 'open' ? '대기 중' : g.status === 'on' ? '진행 중' : '끝남'}</span><button data-a="open" data-g="${g.id}" data-s="${g.status}">들어가기</button></li>`).join('')}</ul>` : '<p class="note">아직 들어간 판이 없어</p>'}<div class="row"><button class="go" data-a="make" data-v="150">1~2주 판 만들기</button><button data-a="make" data-v="15">하루 판 만들기</button></div><form id="cf" class="row"><input id="cc" placeholder="초대 코드" maxlength="6" autocapitalize="characters"><button data-a="enter">참가</button></form><button class="wide" data-a="logout">로그아웃</button>`);
+    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => `<li><span>${g.speed > 100 ? '1~2주 판' : '하루 판'} · ${g.people}명 · ${g.status === 'open' ? '대기 중' : g.status === 'on' ? '진행 중' : '끝남'}</span><button class="bar " data-a="open" data-g="${g.id}" data-s="${g.status}"><span>들어가기</span></button></li>`).join('')}</ul>` : '<p class="note">아직 들어간 판이 없어</p>'}<div class="row"><button class="bar go" data-a="make" data-v="150"><span>1~2주 판 만들기</span></button><button class="bar " data-a="make" data-v="15"><span>하루 판 만들기</span></button></div><form id="cf" class="row"><input id="cc" placeholder="초대 코드" maxlength="6" autocapitalize="characters"><button class="bar " data-a="enter"><span>참가</span></button></form><button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
 }
 $('net').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
@@ -436,24 +436,35 @@ else if (room && !busy && document.body.classList.contains('net')) {
     }
 } }, 3000);
 /* ---------- 정보판 ---------- */
+/** 아이콘, 단추 글, 띠에 들어갈 짧은 숫자(1만부터는 1.2만) */
+const ico = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`, lab = (b, t) => { const q = b.querySelector('span'); if (q.textContent !== t)
+    q.textContent = t; }, brief = (n) => n < 10000 ? num(n) : `${(Math.floor(n / 1000) / 10).toFixed(n < 1e6 ? 1 : 0).replace('.0', '')}만`;
+const per = (n) => speed(n).replace(/\+(.+)\/(.+)/, '1$2에 $1씩');
 function board() {
     if (!S)
         return;
-    const p = S.players[0], more = (n) => `<small class="up">${n}</small>`;
-    put('st', `<div><dt>보낼 병력</dt><dd>${num(p.pool)}</dd>${more(p.total >= p.limit * .995 ? '지금은 안 늘어' : speed(p.rate / 60))}</div><div><dt>전체 병력</dt><dd>${num(p.total)}</dd><small class="up">최대 ${num(p.limit)}${p.total >= p.limit * .995 ? ' (꽉 참)' : ''}</small></div><div><dt>내 땅</dt><dd>${p.lands}칸</dd><small class="up">${num(goalNow(w, S.t))}칸이면 승리</small></div>`);
-    put('goods', GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `<div class="g${k}"><dt><i></i>${g}</dt><dd>${num(p.res[k])}</dd><small class="up">${speed(p.inc[k] / RULES.hour)}</small></div>`).join(''));
-    put('cit', `${ERAS[p.era]}${p.up ? ` <small>${wait(Math.max(0, p.up - S.t))} 뒤 ${ERAS[p.era + 1]}</small>` : ''}`);
-    $('cit').classList.toggle('go', !whyEra(S, 0));
+    const p = S.players[0], full = p.total >= p.limit * .995, ct = (i, c, n, sp, t) => `<button class="ct" data-t="${t}" aria-label="${t}">${ico(i, c)}<b>${brief(n)}</b><small>${small() ? sp.replace('시간', '시') : sp}</small></button>`, res = (k) => ct(['wood', 'stone', 'gold'][k], 'g' + k, p.res[k], speed(p.inc[k] / RULES.hour), `${GOODS[k]} ${num(p.res[k])}개, ${per(p.inc[k] / RULES.hour)} 늘어`);
+    put('stL', ct('troop', 'tr', p.pool, full ? '꽉 참' : speed(p.rate / 60), `보낼 수 있는 병력 ${num(p.pool)}명${full ? '. 전체 병력이 최대라서 지금은 안 늘어' : `, ${per(p.rate / 60)} 늘어`}`) + res(0));
+    put('stR', res(1) + (p.era < RULES.coin ? '' : res(2)));
+    put('tagL', `전체 병력 <b>${brief(p.total)}/${brief(p.limit)}</b>`);
+    put('tagR', `내 땅 <b>${num(p.lands)}/${num(goalNow(w, S.t))}</b>`);
+    const c = $('cit'), up = p.up ? RULES.era[p.era + 1][3] * RULES.hour : 0;
+    put('cit', `${ico('castle')}<span>${ERAS[p.era]}</span>${p.up ? `<small>${wait(Math.max(0, p.up - S.t))}</small>` : ''}`);
+    c.setAttribute('aria-label', `성채. 지금 ${ERAS[p.era]} 시대`);
+    c.classList.toggle('go', !whyEra(S, 0));
+    c.style.setProperty('--k', String(up ? Math.round(100 * (1 - (p.up - S.t) / up)) : 0));
     if ($('castle').open)
         castle();
     const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands);
-    put('rankT', small() ? '나라 순위' : `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
-    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 5 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : ''));
+    put('rankT', `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
+    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 6 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : ''));
     const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
-    put('mineL', (ar.map(a => `<button data-m="${a.id}" class="mv" aria-pressed="${selArmy === a.id}"><span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '머무는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}"><span>탑 · ${w.place(i)}</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}"><span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
+    put('mineL', (ar.map(a => `<button data-m="${a.id}" aria-pressed="${selArmy === a.id}">${ico('flag')}<span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '머무는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}">${ico('tower')}<span>${w.place(i)} 수비탑</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}" aria-label="예약 취소">${ico('clock')}<span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
     put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));
     $('near').hidden = !net?.view.near.length;
-    $('pause').textContent = running ? '멈춤' : '계속';
+    put('mineN', ar.length ? `부대 ${ar.length}` : '부대');
+    put('pause', running ? ico('pause') + '<span>멈춤</span>' : ico('play') + '<span>계속</span>');
+    $('pause').classList.toggle('onp', !running);
     dockView();
 }
 /** 성채 창: 지금 시대, 다음 시대 값, 금으로 사기 */
@@ -462,17 +473,17 @@ function castle() {
     if (!S)
         return;
     const p = S.players[0], n = p.era + 1, c = RULES.era[n], e = whyEra(S, 0);
-    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? 'poor' : ''}"><span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li><span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
+    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? '' : 'full'}" style="--k:${Math.min(100, Math.floor(p.res[k] / c[k] * 100))}">${ico(['wood', 'stone', 'gold'][k])}<span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li style="--k:0">${ico('clock')}<span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
     const b = $('cUp');
     b.hidden = !c || !!p.up;
     b.disabled = !!e;
-    b.textContent = e || `${ERAS[n]} 시대로 올리기`;
+    lab(b, e || `${ERAS[n]} 시대로 올리기`);
     $('cBuy').hidden = p.era < RULES.coin;
     const m = p.res[2] / RULES.buy, lot = [1000, 100, 10].find(q => m >= q * 1.5) ?? 10;
     for (const k of [0, 1]) {
         const q = $('cB' + k);
         q.dataset.n = String(lot);
-        q.textContent = `${GOODS[k]} ${num(lot)} 사기 (금 ${num(lot * RULES.buy)})`;
+        lab(q, `${GOODS[k]} ${num(lot)} 사기 (금 ${num(lot * RULES.buy)})`);
         q.disabled = m < lot;
     }
 }
@@ -532,17 +543,19 @@ function dockView() {
     show('hours', calm && late);
     show('back', calm && !!a && !a.back && !way);
     show('put', calm && !way && !a && sel >= 0 && !isBase(S, 0, sel) && (b !== 3 || S.ready[sel] <= S.t));
-    $('put').textContent = b === 3 ? '병력 넣기' : '부대 보내기';
+    lab($('put'), b === 3 ? '넣기' : '보내기');
     show('pull', calm && !way && !a && b === 3 && S.troops[sel] >= 1);
     show('raze', calm && !way && !a && b > 0);
     show('open', calm && !way && !a && !b && sel !== p.capital);
     show('toCit', calm && !way && !a && sel === p.capital);
-    show('kinds', !calm);
+    show('kinds', !calm && !(mode2 && small()));
+    document.body.classList.toggle('building', !calm);
     show('none', !calm || sel >= 0 || !!a || !!way);
-    document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k]; q.querySelector('small').textContent = no ? ERAS[RULES.need[k]] + '부터' : m.map((n, g) => n ? GOODS[g][0] + num(n) : '').filter(x => x).join(' '); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !!lack(p, m)); });
-    const under = small() ? $('top').offsetHeight + 16 + 'px' : '';
-    $('rank').style.top = $('mine').style.top = under;
-    $('zm').style.bottom = small() ? Math.max(206, $('dock').offsetHeight + 22) + 'px' : '';
+    document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k]; const cs = no ? ERAS[RULES.need[k]] + '부터' : m.map((n, g) => n ? `<span class="g${g}"><i></i><u>${brief(n)}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
+        sm.dataset.h = cs;
+        sm.innerHTML = cs;
+    } q.setAttribute('aria-label', `${BUILD[k]}, ${no ? cs : cost2(m)}`); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !!lack(p, m)); });
+    $('zm').style.bottom = small() ? $('dock').offsetHeight + 24 + 'px' : '';
     $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
 /** 옆 칸에서 쳐들어가 뺏을 때 잃는 인원 */
@@ -925,11 +938,26 @@ $('late').onclick = () => { late = true; board(); };
 document.querySelectorAll('#hours button').forEach(b => b.onclick = () => { if (net && ways.length) {
     const l = ways.map(path => ({ k: 'later', path, q: ratio / ways.length, wait: +b.dataset.h * 3600 / net.speed }));
     order(l.length > 1 ? { k: 'many', list: l } : l[0]);
-    say(`${b.textContent} 보내기로 예약했어`, 'g');
+    say(`${b.dataset.h}시간 뒤 보내기로 예약했어`, 'g');
 } ways = []; late = false; dirty = true; board(); });
 $('nearL').onclick = e => { const d = e.target.closest('button')?.dataset.c; if (d) {
     centre(+d, Math.max(cam.z, .9));
     board();
+} };
+const drawer = (id, on) => { $(id).classList.toggle('on', on); $(id + 'B').setAttribute('aria-expanded', String(on)); };
+for (const id of ['rank', 'mine'])
+    $(id + 'B').onclick = () => { const on = !$(id).classList.contains('on'); if (small())
+        for (const q of ['rank', 'mine'])
+            drawer(q, false); drawer(id, on); };
+if (innerWidth >= 760)
+    for (const id of ['rank', 'mine'])
+        drawer(id, true);
+$('map').addEventListener('pointerdown', () => { if (small())
+    for (const q of ['rank', 'mine'])
+        drawer(q, false); });
+$('strip').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) {
+    $('log').textContent = '';
+    say(t);
 } };
 $('cit').onclick = $('toCit').onclick = () => { castle(); $('castle').showModal(); };
 $('cNo').onclick = () => $('castle').close();
@@ -985,11 +1013,12 @@ else {
     const a = S.armies.find(q => q.id === selArmy);
     if (a)
         centre(here(a), Math.max(cam.z, .8));
-} board(); };
+} if (small())
+    drawer('mine', false); board(); };
 $('pause').onclick = () => { if (net || !S || S.winner >= 0)
     return; running = !running; dirty = true; board(); };
 $('menu').onclick = () => { if (!net)
-    running = false; board(); put('mCode', net ? `초대 코드 <b class="code">${net.code}</b>` : ''); $('mBell').hidden = !net || !('Notification' in window) || Notification.permission !== 'default'; $('mQuit').hidden = !net; $('mNew').textContent = net ? '판 목록으로' : '그만두고 새로 하기'; $('mn').showModal(); };
+    running = false; board(); put('mCode', net ? `초대 코드 <b class="code">${net.code}</b>` : ''); $('mBell').hidden = !net || !('Notification' in window) || Notification.permission !== 'default'; $('mQuit').hidden = !net; lab($('mNew'), net ? '판 목록으로' : '그만두고 새로 하기'); $('mn').showModal(); };
 $('mGo').onclick = () => { $('mn').close(); running = true; board(); };
 $('mBell').onclick = async () => { const p = await Notification.requestPermission(); $('mBell').hidden = true; say(p === 'granted' ? '이 창이 떠 있는 동안 공격받으면 알려줄게' : '알림이 꺼져 있어'); };
 $('mQuit').onclick = async () => { if (!net || !confirm('정말 이 판에서 나갈까? 내 나라는 AI가 맡고, 되돌릴 수 없어.'))
