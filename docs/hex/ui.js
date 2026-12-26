@@ -444,8 +444,8 @@ function board() {
     if (!S)
         return;
     const p = S.players[0], full = p.total >= p.limit * .995, ct = (i, c, n, sp, t) => `<button class="ct" data-t="${t}" aria-label="${t}">${ico(i, c)}<b>${brief(n)}</b><small>${small() ? sp.replace('시간', '시') : sp}</small></button>`, res = (k) => ct(['wood', 'stone', 'gold'][k], 'g' + k, p.res[k], speed(p.inc[k] / RULES.hour), `${GOODS[k]} ${num(p.res[k])}개, ${per(p.inc[k] / RULES.hour)} 늘어`);
-    put('stL', ct('troop', 'tr', p.pool, full ? '꽉 참' : speed(p.rate / 60), `보낼 수 있는 병력 ${num(p.pool)}명${full ? '. 전체 병력이 최대라서 지금은 안 늘어' : `, ${per(p.rate / 60)} 늘어`}`) + res(0));
-    put('stR', res(1) + (p.era < RULES.coin ? '' : res(2)));
+    put('stL', ct('troop', 'tr', p.pool, full ? '꽉 참' : speed(p.rate / 60), `보낼 수 있는 병력 ${num(p.pool)}명${full ? '. 전체 병력이 최대라서 지금은 안 늘어' : `, ${per(p.rate / 60)} 늘어`}`));
+    put('stR', res(0) + res(1) + (p.era < RULES.coin ? '' : res(2)));
     put('tagL', `전체 병력 <b>${brief(p.total)}/${brief(p.limit)}</b>`);
     put('tagR', `내 땅 <b>${num(p.lands)}/${num(goalNow(w, S.t))}</b>`);
     const c = $('cit'), up = p.up ? RULES.era[p.era + 1][3] * RULES.hour : 0;
