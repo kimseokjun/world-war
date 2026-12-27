@@ -1,4 +1,4 @@
-import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports } from './engine.js';
+import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w, s, dt) { let done = false; for (const p of s.players)
     if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) {
@@ -68,6 +68,12 @@ export function think(w, s, me) {
             if (c !== undefined && !why(w, s, me, c, 8))
                 build(w, s, me, c, 8);
         }
+        for (const k of [9, 10])
+            if (p.era >= RULES.need[k] && rand(s) < .25 && !atMax(s, me, k)) {
+                const c = pick(back);
+                if (c >= 0 && !why(w, s, me, c, k))
+                    build(w, s, me, c, k);
+            }
         if (s.towers.length) {
             const t = s.towers.filter(mine), c = t[Math.floor(rand(s) * t.length)];
             if (c !== undefined) {
@@ -132,6 +138,36 @@ export function think(w, s, me) {
             break;
         free -= n;
         q.forEach(i => busy.add(i));
+    }
+    // 비행기와 미사일: 닿는 적 땅 몇 곳을 살펴서, 미사일은 건물과 병력이 많은 곳에, 병력은 허술한 건물에
+    if (p.era >= RULES.need[9]) {
+        const aim = (from, r, val) => { let b = -1, t = 0; for (let k = 0; k < 120; k++) {
+            const i = Math.floor(rand(s) * w.n);
+            if (s.owner[i] < 0 || mine(i) || w.t[i] === 2 || w.far(from, i) > r)
+                continue;
+            const v = val(i);
+            if (v > t) {
+                t = v;
+                b = i;
+            }
+        } return b; };
+        for (const a of fields(s, me, 10))
+            if (rand(s) < .2) {
+                const c = aim(a, RULES.shell[0], i => (s.bld[i] ? 20 : 0) + s.troops[i] + (s.bld[i] > 8 ? 60 : 0));
+                if (c >= 0 && !whyFire(w, s, me, a, c))
+                    fire(w, s, me, a, c);
+            }
+        const l = fields(s, me, 9), a = l[Math.floor(rand(s) * l.length)];
+        if (a !== undefined && free >= 60 && rand(s) < .12) {
+            const c = aim(a, RULES.air[0], i => busy.has(i) || walled(s, i) ? 0 : (s.bld[i] ? 30 : 8) / (4 + hold(w, s, i)));
+            if (c >= 0 && hop(w, s, me, [a, c])) {
+                const n = Math.min(free * .6, Math.max(50, hold(w, s, c) * 2.2));
+                if (left(w, s, me, [a, c], n) > n * .35 && send(w, s, me, [a, c], n)) {
+                    free -= n;
+                    busy.add(c);
+                }
+            }
+        }
     }
     // 배: 걸어서 먹을 빈 땅이 없거나 가끔씩, 항구에서 바다 건너 빈 땅이나 약한 해안을 친다
     if (free >= 30 && rand(s) < (p.lands > 150 && !foesNear.length ? .5 : .12)) {

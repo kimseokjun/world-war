@@ -1,4 +1,4 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, leg, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
@@ -23,12 +23,21 @@ const memo = new Map(), paint = (k, f) => { let v = memo.get(k); if (!v)
     memo.set(k, v = f()); return v; };
 /* ---------- 지도 그리기 ---------- */
 let marks = { path: [], sel: -1, near: [] };
+let hopFrom = -1, fireFrom = -1, ringOf = '', ringL = [];
+/** c에서 r칸 안의 땅 */
+function circle(c, r) { const k = c + ':' + r; if (k !== ringOf) {
+    ringOf = k;
+    ringL = [];
+    for (let i = 0; i < w.n; i++)
+        if (i !== c && w.t[i] !== 2 && w.far(c, i) <= r)
+            ringL.push(i);
+} return ringL; }
 function render(now) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     const r = R0() * cam.z, fog = !!S, path = draw ?? ways.flat();
     const tip = draw ? draw[draw.length - 1] : -1;
-    marks = { path: path && path.length > 1 ? path : [], sel: S ? sel : pickAt, near: S && mode2 === 8 ? w.coast.filter(i => S.owner[i] === 0 && !S.bld[i] && i !== S.players[0].capital) : S && tip >= 0 && tip < w.n ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
+    marks = { path: path && path.length > 1 ? path : [], sel: S ? sel : pickAt, near: S && hopFrom >= 0 ? circle(hopFrom, RULES.air[0]) : S && fireFrom >= 0 ? circle(fireFrom, RULES.shell[0]) : S && mode2 === 8 ? w.coast.filter(i => S.owner[i] === 0 && !S.bld[i] && i !== S.players[0].capital) : S && tip >= 0 && tip < w.n ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
     view.draw(S, cam, fog, seen, marks, now / 1000);
     const on = (x, y) => x > -60 && x < W + 60 && y > -60 && y < H + 60;
     g.strokeStyle = '#fff8';
@@ -212,7 +221,7 @@ function works(r, on, now) {
         }
     }
 }
-function spot(a) { const c = here(a), n = a.path[a.i + 1] ?? c, p = Math.min(1, a.p), x = w.x[c] + (w.x[n] - w.x[c]) * p, y = w.y[c] + (w.y[n] - w.y[c]) * p, [X, Y] = view.pt(x, y, c >= w.n || n >= w.n ? 10 : view.high(x, y)); return [X, Y + Math.min(26, R0() * cam.z * .42) * (c >= w.n && n >= w.n ? 1.7 : 1)]; }
+function spot(a) { const c = here(a), n = a.path[a.i + 1] ?? c, p = Math.min(1, a.p), x = w.x[c] + (w.x[n] - w.x[c]) * p, y = w.y[c] + (w.y[n] - w.y[c]) * p, [X, Y] = view.pt(x, y, a.air ? view.lift(p, 60) : c >= w.n || n >= w.n ? 10 : view.high(x, y)); return [X, Y + Math.min(26, R0() * cam.z * .42) * (c >= w.n && n >= w.n ? 1.7 : 1)]; }
 function line(p, c, r, a) { if (p.length < 2)
     return; g.strokeStyle = c; g.lineWidth = Math.max(2.5, Math.min(6, r * .1)); g.lineCap = g.lineJoin = 'round'; g.setLineDash([1, Math.max(7, Math.min(16, r * .24))]); g.beginPath(); p.forEach((i, k) => { if (k || !a)
     g.lineTo(...pt(i));
@@ -300,9 +309,9 @@ function take(r, first = false) {
     }
     else
         for (const n of fresh.slice(-3))
-            say(tale(n), 'hit lost crack fall fail stay'.includes(n.k) ? 'b' : 'g');
-    if (!first && fresh.some(n => 'hit lost crack fall'.includes(n.k)))
-        ring(tale(fresh.find(n => 'hit lost crack fall'.includes(n.k))));
+            say(tale(n), 'hit lost crack fall fail stay boom'.includes(n.k) ? 'b' : 'g');
+    if (!first && fresh.some(n => 'hit lost crack fall boom'.includes(n.k)))
+        ring(tale(fresh.find(n => 'hit lost crack fall boom'.includes(n.k))));
     look();
     dirty = true;
     if (v.winner >= 0) {
@@ -313,7 +322,7 @@ function take(r, first = false) {
         over();
     board();
 }
-function tale(n) { const at = n.at >= 0 ? w.place(n.at) : '', who = esc(n.who || '모르는 나라'); return { hit: `${who}, ${at} 공격 중!`, lost: `${who}에게 ${at}${n.n > 1 ? ` 등 ${n.n}칸을` : ' 땅을'} 뺏겼어`, gain: `${who}의 땅 ${n.n}칸을 뺏었어`, crack: `${at} 성벽이 무너졌어!`, break: '적의 성벽을 부쉈어', fall: `성채를 ${who}에게 뺏겼어! 모아둔 자원의 절반도 잃었어 (${at})`, took: `${who}의 성채를 뺏고 자원 절반을 가져왔어!`, cap: `성채를 옮겼어 (${at})`, dead: `${who}, 멸망`, win: `${who}의 승리로 끝났어`, era: `${ERAS[n.b ?? 0]} 시대가 됐어! ${NEWS[n.b ?? 0]}`, rise: `${who}, ${ERAS[n.b ?? 0]} 시대로 갔어`, built: `예약한 ${BUILD[n.b ?? 0]}, ${at}에 짓기 시작했어`, sent: `예약한 부대가 떠났어 (${at})`, stay: `예약한 부대가 못 떠났어 (${at})`, fail: `${at}에 예약한 ${BUILD[n.b ?? 0]}, 지을 수 없게 됐어` }[n.k] ?? ''; }
+function tale(n) { const at = n.at >= 0 ? w.place(n.at) : '', who = esc(n.who || '모르는 나라'); return { hit: `${who}, ${at} 공격 중!`, lost: `${who}에게 ${at}${n.n > 1 ? ` 등 ${n.n}칸을` : ' 땅을'} 뺏겼어`, gain: `${who}의 땅 ${n.n}칸을 뺏었어`, crack: `${at} 성벽이 무너졌어!`, break: '적의 성벽을 부쉈어', fall: `성채를 ${who}에게 뺏겼어! 모아둔 자원의 절반도 잃었어 (${at})`, took: `${who}의 성채를 뺏고 자원 절반을 가져왔어!`, cap: `성채를 옮겼어 (${at})`, dead: `${who}, 멸망`, win: `${who}의 승리로 끝났어`, boom: `${who}의 미사일이 ${at}에 떨어졌어!`, bang: `미사일이 ${at}에 떨어졌어`, era: `${ERAS[n.b ?? 0]} 시대가 됐어! ${NEWS[n.b ?? 0]}`, rise: `${who}, ${ERAS[n.b ?? 0]} 시대로 갔어`, built: `예약한 ${BUILD[n.b ?? 0]}, ${at}에 짓기 시작했어`, sent: `예약한 부대가 떠났어 (${at})`, stay: `예약한 부대가 못 떠났어 (${at})`, fail: `${at}에 예약한 ${BUILD[n.b ?? 0]}, 지을 수 없게 됐어` }[n.k] ?? ''; }
 /** 다른 창을 보고 있을 때 알린다 */
 function ring(t) { if (!document.hidden)
     return; document.title = '⚔ ' + t; try {
@@ -338,11 +347,11 @@ const often = () => { const k = net.speed < 100 ? 4 : 1; return document.hidden 
 function glide(dt) { if (!S || !net)
     return; const d = dt / net.speed, me = S.players[0]; S.t += d; for (let k = 0; k < 3; k++)
     me.res[k] += me.inc[k] / RULES.hour * d; for (const a of S.armies) {
-    const c = here(a), to = a.path[a.i + 1];
+    const to = a.path[a.i + 1];
     if (a.fight || a.held || to === undefined)
         continue;
-    const o = S.owner[to], q = a.p + d / leg(w, S, a.o, c, to);
-    a.p = o === a.o || o < 0 && S.troops[to] < 1 ? Math.min(.99, q) : Math.min(Math.max(a.p, .45), q);
+    const o = S.owner[to], q = a.p + d / stride(w, S, a);
+    a.p = o === a.o || o < 0 && S.troops[to] < 1 ? Math.min(.99, q) : Math.min(Math.max(a.p, a.air ? .95 : .45), q);
 } }
 function out() { net = null; room = null; document.body.classList.remove('live'); title(); lobbyView(); }
 /** 온라인 첫 화면: 로그인, 판 목록, 대기실 */
@@ -457,7 +466,7 @@ const ico = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true"><use href="#
 const per = (n) => speed(n).replace(/\+(.+)\/(.+)/, '1$2에 $1씩');
 /** 길 끝까지 남은 게임 시간(싸우는 시간은 빼고) */
 const eta = (a) => { let t = 0; for (let k = a.i + 1; k < a.path.length; k++)
-    t += leg(w, S, a.o, a.path[k - 1], a.path[k]) * (k === a.i + 1 ? 1 - a.p : 1); return t; };
+    t += stride(w, S, a, k) * (k === a.i + 1 ? 1 - a.p : 1); return t; };
 function board() {
     if (!S)
         return;
@@ -486,12 +495,12 @@ function board() {
     dockView();
 }
 /** 성채 창: 지금 시대, 다음 시대 값, 금으로 사기 */
-const NEWS = ['막사, 벌목장, 채석장을 지을 수 있어', '농장과 성벽(나무 울타리)을 지을 수 있어', '땅에서 금이 나오고, 시장과 수비탑을 지을 수 있어', '철제 무기: 쳐들어갈 때 병력을 10% 덜 잃어. 항구를 지어서 배도 띄울 수 있어', '돌 성벽: 성벽이 2배 튼튼해져', '대포: 수비탑이 4칸까지 쏴', '철도: 내 땅에서 부대가 2배 빨라', '전차. 비행장과 미사일은 다음 업데이트에 나와'];
+const NEWS = ['막사, 벌목장, 채석장을 지을 수 있어', '농장과 성벽(나무 울타리)을 지을 수 있어', '땅에서 금이 나오고, 시장과 수비탑을 지을 수 있어', '철제 무기: 쳐들어갈 때 병력을 10% 덜 잃어. 항구를 지어서 배도 띄울 수 있어', '돌 성벽: 성벽이 2배 튼튼해져', '대포: 수비탑이 4칸까지 쏴', '철도: 내 땅에서 부대가 2배 빨라. 비행장을 지어서 병력을 하늘로 보낼 수 있어', '전차. 미사일 기지를 지어서 멀리 있는 적을 때릴 수 있어'];
 function castle() {
     if (!S)
         return;
     const p = S.players[0], n = p.era + 1, c = RULES.era[n], e = whyEra(S, 0);
-    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><p class="more"><b>더 지을 수 있어</b> ${[6, 7, 1, 2, 3, 4, 5, 8].filter(k => RULES.max[k][n] > RULES.max[k][p.era]).map(k => `<span>${BUILD[k]} ${RULES.max[k][p.era] ? RULES.max[k][p.era] + '→' : ''}${RULES.max[k][n]}</span>`).join(' ')}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? '' : 'full'}" style="--k:${Math.min(100, Math.floor(p.res[k] / c[k] * 100))}">${ico(['wood', 'stone', 'gold'][k])}<span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li style="--k:0">${ico('clock')}<span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
+    put('castleB', `<ol class="eras">${ERAS.map((q, k) => `<li class="${k < p.era ? 'old' : k === p.era ? 'now' : ''}">${q}</li>`).join('')}</ol>${c ? `<h3>다음은 ${ERAS[n]} 시대</h3><p>${NEWS[n]}</p><p class="more"><b>더 지을 수 있어</b> ${[6, 7, 1, 2, 3, 4, 5, 8, 9, 10].filter(k => RULES.max[k][n] > RULES.max[k][p.era]).map(k => `<span>${BUILD[k]} ${RULES.max[k][p.era] ? RULES.max[k][p.era] + '→' : ''}${RULES.max[k][n]}</span>`).join(' ')}</p><ul class="cost">${GOODS.map((g, k) => c[k] ? `<li class="${p.res[k] < c[k] ? '' : 'full'}" style="--k:${Math.min(100, Math.floor(p.res[k] / c[k] * 100))}">${ico(['wood', 'stone', 'gold'][k])}<span>${g}</span><b>${num(p.res[k])} / ${num(c[k])}</b></li>` : '').join('')}<li style="--k:0">${ico('clock')}<span>걸리는 시간</span><b>${wait(c[3] * RULES.hour)}</b></li></ul>${p.up ? `<p><b>올리는 중이야.</b> ${wait(Math.max(0, p.up - S.t))} 남았어. 그 전에 성채를 뺏기면 취소돼</p>` : ''}` : '<p>마지막 시대까지 왔어</p>'}<p class="note">${GOODS.map((g, k) => k === 2 && p.era < RULES.coin ? '' : `${g} ${speed(p.inc[k] / RULES.hour)}`).filter(q => q).join(' · ')}${p.horse ? ` · 말 ${p.horse}칸: 부대가 ${Math.round(Math.min(RULES.horseMax, p.horse * RULES.horse) * 100)}% 빨라` : ''}</p>`);
     const b = $('cUp');
     b.hidden = !c || !!p.up;
     b.disabled = !!e;
@@ -507,7 +516,7 @@ function castle() {
 }
 /** 게임 시간 1초에 n씩 느는 것을 실제 시간으로. 혼자 할 때는 초, 하루 판은 분, 1~2주 판은 시간 단위 */
 function speed(n) { const [k, u] = !net ? [1, '초'] : [3600, '시간'], v = n * k / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v.toFixed(1)}/${u}`; }
-const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와', '바다 건너로 배를 보내는 곳이야. 밝은 칸에 지을 수 있어. 항구끼리는 이어진 땅으로 쳐'];
+const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와', '바다 건너로 배를 보내는 곳이야. 밝은 칸에 지을 수 있어. 항구끼리는 이어진 땅으로 쳐', '20칸 안이면 산이든 바다든 넘어서 병력을 떨어뜨려', '30칸 안을 때려. 맞은 칸 건물이 부서지고 그 칸과 옆 칸 병력이 줄어'];
 const cost2 = (c) => c.map((n, k) => n ? `${GOODS[k]} ${num(n)}` : '').filter(q => q).join(', ');
 function dockView() {
     if (!S)
@@ -523,7 +532,18 @@ function dockView() {
     const way = ways.length > 0;
     const lines = draw && draw.length > 1 ? [draw] : ways, src = Math.floor((a ? a.n : p.pool) * ratio / Math.max(1, lines.length)), path = lines[0], b = sel >= 0 ? S.bld[sel] : 0;
     let h = '';
-    if (mode2)
+    if (fireFrom >= 0 && (S.owner[fireFrom] !== 0 || S.bld[fireFrom] !== 10))
+        fireFrom = -1;
+    if (hopFrom >= 0 && (S.owner[hopFrom] !== 0 || S.bld[hopFrom] !== 9))
+        hopFrom = -1;
+    const shoot = fireFrom >= 0;
+    if (shoot) {
+        const c = ways[0]?.[1], e = c === undefined ? '' : whyFire(w, S, 0, fireFrom, c);
+        h = c === undefined ? `<b>미사일로 때릴 곳을 눌러줘.</b> 밝은 칸까지 닿아<br><small>한 발에 ${cost2(RULES.shot1)}</small>` : `<b>${w.place(c)}</b>${seen.has(c) && S.bld[c] ? ` ${BUILD[S.bld[c]]}` : ''} · ${e ? `<em>${e}</em>` : `${wait(RULES.shell[1])} 뒤에 떨어져`}<br><small>이 칸 병력 70%, 옆 6칸 병력 35%가 사라져. 내 병력도 다쳐. ${cost2(RULES.shot1)}</small>`;
+    }
+    else if (hopFrom >= 0 && !ways.length)
+        h = `<b>병력을 떨어뜨릴 곳을 눌러줘.</b> 밝은 칸까지 닿아<br><small>내리는 곳 가까이에 적 수비탑이 있으면 맞아</small>`;
+    else if (mode2)
         h = `<b>${BUILD[mode2]} ${count(S, 0, mode2)}/${RULES.max[mode2][p.era]}</b> 지을 내 땅을 눌러줘${mode2 === 4 ? '. 끌면 이어서 지어' : ''} · <b>${cost2(price(S, 0, mode2))}</b>. 짓는 중 ${working(S, 0)}/${crew(p)}<br><small>${INFO[mode2].replace('#', speed(RULES.work / RULES.hour))}</small>`;
     else if (menu)
         h = `무엇을 지을까? 짓는 중 <b>${working(S, 0)}/${crew(p)}</b> · 더 누르면 예약돼`;
@@ -535,13 +555,13 @@ function dockView() {
     }
     else if (path) {
         const q = forecast(w, S, 0, path, src, i => seen.has(i)), e = path[path.length - 1], mine = S.owner[e] === 0;
-        h = `<b>${num(src)}명</b> ${path.length - 1}칸${path.some(i => i >= w.n) ? '(배로)' : ''} · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
+        h = `<b>${num(src)}명</b> ${hop(w, S, 0, path) ? w.far(path[0], path[1]) : path.length - 1}칸${hop(w, S, 0, path) ? '(비행기로)' : path.some(i => i >= w.n) ? '(배로)' : ''} · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
     }
     else if (a)
         h = `<b>${w.place(here(a))}</b> 부대 <b>${num(a.n)}명</b> · ${a.fight || a.held ? '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '이 칸과 옆 6칸을 지켜' : '이동 중'}<br><small>갈 곳을 누르면 움직여. 비율을 낮추면 일부만 보내</small>`;
     else if (sel >= 0) {
         const k = sel === p.capital ? '성채' : b ? BUILD[b] : '빈 땅', n = share(S, sel);
-        h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 1 && S.ready[sel] <= S.t || sel === p.capital ? S.cut[sel] ? '<br>수도와 길이 끊겨서 부대를 못 보내' : `<br>여기서 나라 병력 <b>${num(p.pool)}명</b>을 보낼 수 있어` : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>쳐들어오면 ${num(n + S.troops[sel])}명이 지켜${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
+        h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 1 && S.ready[sel] <= S.t || sel === p.capital ? S.cut[sel] ? '<br>수도와 길이 끊겨서 부대를 못 보내' : `<br>여기서 나라 병력 <b>${num(p.pool)}명</b>을 보낼 수 있어` : ''}${b === 10 && (S.cool[sel] ?? 0) > S.t ? ` · 다음 발까지 ${wait(S.cool[sel] - S.t)}` : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>쳐들어오면 ${num(n + S.troops[sel])}명이 지켜${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
     }
     else if (coach < 1 && running)
         h = '<b>수도(★)에서 옆 땅으로 끌어봐.</b> 갈 곳을 눌러도 돼. 아래에서 보낼 비율을 골라';
@@ -552,25 +572,28 @@ function dockView() {
     put('hint', h);
     $('hint').hidden = !h;
     const show = (id, on) => $(id).hidden = !on, calm = !menu && !mode2;
-    show('ratio', calm);
+    show('ratio', calm && !shoot);
+    show('fly', calm && !way && !a && fields(S, 0, 9).includes(sel) && hopFrom < 0);
+    show('fire', calm && !way && !a && fields(S, 0, 10).includes(sel) && !shoot);
+    lab($('go'), shoot ? '발사' : '보내기');
     document.querySelectorAll('#ratio button').forEach(q => q.setAttribute('aria-pressed', String(+q.dataset.q === ratio)));
     if (!way || a)
         late = false;
     show('go', calm && !!way && !draw && !late);
-    show('late', calm && !!net && !a && !!way && !draw && !late);
+    show('late', calm && !shoot && !!net && !a && !!way && !draw && !late);
     show('hours', calm && late);
     show('back', calm && !!a && !a.back && !way);
     show('put', calm && !way && !a && sel >= 0 && !isBase(S, 0, sel) && (b !== 3 || S.ready[sel] <= S.t));
     lab($('put'), b === 3 ? '넣기' : '보내기');
     show('pull', calm && !way && !a && b === 3 && S.troops[sel] >= 1);
     show('raze', calm && !way && !a && b > 0);
-    show('open', calm && !way && !a && !b && sel !== p.capital);
+    show('open', calm && !shoot && hopFrom < 0 && !way && !a && !b && sel !== p.capital);
     show('toCit', calm && !way && !a && sel === p.capital);
     show('kinds', !calm && !(mode2 && small()));
     document.body.classList.toggle('building', !calm);
-    show('none', !calm || sel >= 0 || !!a || !!way);
+    show('none', !calm || shoot || hopFrom >= 0 || sel >= 0 || !!a || !!way);
     document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k], have = count(S, 0, k), most = RULES.max[k][p.era], done = !no && have >= most, em = q.querySelector('em'), ct = no ? '' : `${have}/${most}`; if (em.textContent !== ct)
-        em.textContent = ct; q.classList.toggle('done', done); const cs = no ? ERAS[RULES.need[k]] + '부터' : done ? '꽉 참' : m.map((n, g) => n ? `<span class="g${g}"><i></i><u>${brief(n)}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
+        em.textContent = ct; q.classList.toggle('done', done); const cs = no ? ERAS[RULES.need[k]] + '부터' : done ? '꽉 참' : m.map((n, g) => n ? k > 8 ? `<span class="g${g}">${n < 1000 ? n : (n / 1000).toFixed(1).replace('.0', '') + '천'}</span>` : `<span class="g${g}"><i></i><u>${brief(n)}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
         sm.dataset.h = cs;
         sm.innerHTML = cs;
     } q.setAttribute('aria-label', `${BUILD[k]}, ${no ? cs : `${have}/${most}개, ${done ? cs : cost2(m)}`}`); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !done && !!lack(p, m)); });
@@ -581,7 +604,7 @@ function dockView() {
 const cost = (c) => { const l = w.adj[c].filter(j => S.owner[j] !== S.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, hold(w, S, c) * Math.min(...a.map(j => guard(w, S, c, j))))); };
 /** 한 번에 보낼 곳마다의 길. 처음 칸은 모두 막사나 수도, 또는 고른 부대가 있는 칸 */
 let ways = [];
-const clear = () => { late = false; sel = selArmy = -1; draw = null; ways = []; mode2 = 0; menu = false; };
+const clear = () => { late = false; sel = selArmy = -1; draw = null; ways = []; mode2 = 0; menu = false; hopFrom = fireFrom = -1; };
 /** 그 칸에 고른 건물을 짓는다 */
 function place(c, quiet = false) { if (!S || c < 0 || !mode2)
     return; if (net) {
@@ -638,6 +661,12 @@ function events() {
             lostAt = e.at;
             if (!lostT)
                 lostT = S.t;
+        }
+        else if (e.type === 'boom') {
+            if (e.vs === 0 && e.by)
+                say(`${nm(e.by)}의 미사일이 ${w.place(e.at)}에 떨어졌어!`, 'b');
+            else if (e.by === 0)
+                say(`미사일이 ${w.place(e.at)}에 떨어졌어`, 'g');
         }
         else if (e.type === 'fall') {
             if (e.vs === 0)
@@ -697,7 +726,11 @@ function bound() { cam.x = Math.max(lim.a, Math.min(lim.b, cam.x)); cam.y = Math
 function centre(i, z = cam.z) { cam.x = w.x[i]; cam.y = w.y[i]; cam.z = z; bound(); }
 /** 지금 고른 병력으로 to까지 길을 이어 그린다 */
 function extend(to) { if (!draw || to < 0 || w.t[to] === 2)
-    return; const e = draw[draw.length - 1]; if (to === e)
+    return; if (fields(S, 0, 9).includes(draw[0]) && pend.c === draw[0]) {
+    if (hop(w, S, 0, [draw[0], to]))
+        draw = [draw[0], to];
+    return;
+} const e = draw[draw.length - 1]; if (to === e)
     return; const k = draw.indexOf(to); if (k >= 0) {
     draw.length = k + 1;
     return;
@@ -717,6 +750,20 @@ const fast = (a, b, skip = -1) => route(w, a, b, i => i !== skip, i => { const o
 function go(list) {
     if (!S || !list.length)
         return;
+    if (fireFrom >= 0) {
+        const [f, c] = list[0], e = whyFire(w, S, 0, f, c);
+        if (e)
+            say(e, 'b');
+        else if (net)
+            order({ k: 'fire', path: [f, c] });
+        else {
+            fire(w, S, 0, f, c);
+            say('미사일을 쐈어!', 'g');
+        }
+        clear();
+        dirty = true;
+        return;
+    }
     const a = S.armies.find(q => q.id === selArmy), all = a ? a.n : S.players[0].pool, n = Math.floor(all * ratio / list.length), whole = !!a && list.length === 1 && ratio === 1;
     if (n < 1)
         say(list.length > 1 ? '나눠 보내기엔 병력이 모자라' : '보낼 병력이 없어', 'b');
@@ -739,13 +786,22 @@ function go(list) {
         }
     }
     ways = [];
-    sel = selArmy = -1;
+    sel = selArmy = hopFrom = -1;
     dirty = true;
 }
 /** 갈 곳을 더하거나, 이미 고른 곳이면 뺀다 */
 function aim(c) {
     if (!S || c < 0)
         return;
+    if (fireFrom >= 0) {
+        if (c === fireFrom)
+            return;
+        if (w.t[c] === 2 || w.far(fireFrom, c) > RULES.shell[0])
+            say(`${RULES.shell[0]}칸 안의 땅만 쏠 수 있어`, 'b');
+        else
+            ways = [[fireFrom, c]];
+        return;
+    }
     if (w.t[c] === 2) {
         say('높은 산은 지나갈 수 없어', 'b');
         return;
@@ -762,7 +818,11 @@ function aim(c) {
     const a = S.armies.find(q => q.id === selArmy);
     if (a && here(a) === c)
         return;
-    const l = a ? fast(here(a), c) : reach(c);
+    if (hopFrom >= 0 && !hop(w, S, 0, [hopFrom, c])) {
+        say(`${RULES.air[0]}칸 안에만 내릴 수 있어`, 'b');
+        return;
+    }
+    const l = hopFrom >= 0 ? [hopFrom, c] : a ? fast(here(a), c) : reach(c);
     if (!l || l.length < 2) {
         say('그쪽으로 가는 길이 없어', 'b');
         return;
@@ -804,7 +864,7 @@ cv.onpointerdown = e => {
         draw = [here(a)];
         pend = { a: a.id, c: -1 };
     }
-    else if (c >= 0 && (bases(S, 0).includes(c) || isPort(S, 0, c))) {
+    else if (c >= 0 && (bases(S, 0).includes(c) || isPort(S, 0, c) || fields(S, 0, 9).includes(c)) && fireFrom < 0) {
         mode = 'draw';
         draw = [c];
         pend = { a: -1, c };
@@ -915,6 +975,11 @@ cv.onpointerup = cv.onpointercancel = e => {
         board();
         return;
     }
+    if (hopFrom >= 0 || fireFrom >= 0) {
+        aim(c);
+        board();
+        return;
+    }
     if (a && !ways.length) {
         const on = selArmy === a.id;
         clear();
@@ -952,6 +1017,8 @@ $('back').onclick = () => { if (net) {
     else
         say('돌아갈 길이 없어. 이어진 내 땅이나 항구가 있어야 해', 'b');
 } selArmy = -1; board(); };
+$('fly').onclick = () => { hopFrom = sel; sel = -1; dirty = true; board(); };
+$('fire').onclick = () => { fireFrom = sel; sel = -1; dirty = true; board(); };
 $('go').onclick = () => { go(ways); board(); };
 $('late').onclick = () => { late = true; board(); };
 document.querySelectorAll('#hours button').forEach(b => b.onclick = () => { if (net && ways.length) {
@@ -1179,6 +1246,8 @@ function frame(now) {
         if (now - tr >= cap)
             dirty = true;
     }
+    if (view.busy() && now - tr >= cap)
+        dirty = true;
     if (dirty) {
         dirty = false;
         tr = now;

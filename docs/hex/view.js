@@ -84,6 +84,9 @@ export class View {
     forts = [];
     works = [];
     ships = [];
+    jets;
+    rockets;
+    booms;
     wet;
     redo = true;
     v = new THREE.Vector3();
@@ -345,8 +348,20 @@ export class View {
         const hull = (a, h, l, c) => [B(0, 0, -.1 * l, a, h, l * .72, c), paint(new THREE.CylinderGeometry(a * .62, a * .3, h, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1.5).translate(0, h / 2, l * .27), () => c), B(0, h, -.36 * l, a * .92, h * .55, l * .2, c)];
         const sail = (z, y, a, h) => [B(0, .3, z, .1, y + h - .2, .1, W2), B(0, y, z + .08, a, h, .09, [1, 1, 1]), B(0, y + h, z + .05, a + .16, .08, .1, W2)];
         this.ships = [this.merge([...hull(.95, .5, 2.8, W1), ...sail(.15, .95, 1.5, 1.35)]), this.merge([...hull(1.15, .75, 3.6, W2), B(0, .5, -.3, 1.22, .13, 2.5, [.86, .68, .3]), ...sail(.85, 1.25, 1.6, 1.1), ...sail(-.35, 1.25, 1.9, 1.3), ...sail(-.35, 2.65, 1.3, .8)]), this.merge([...hull(1.05, .55, 4, [.5, .54, .57]), B(0, .55, -.3, .7, .55, 1.3, [.82, .84, .85]), B(0, 1.1, -.1, .5, .4, .5, [1, 1, 1]), paint(new THREE.CylinderGeometry(.17, .2, .8, 7).translate(0, 1.45, -.7), () => [1, 1, 1]), B(0, .55, .85, .5, .26, .5, [.4, .43, .46]), pole(.06, 1, [.25, .27, .29], 0, .72, 1.4, 0, true)])].map(q => this.crowd(q, 400));
-        // 번호 순서: 막사, 농장, 탑, 돌 성벽, 시장, 벌목장, 채석장, 대포 탑, 나무 울타리, 항구
-        this.works = [camp, farm, tower, ring, market, lumber, quarry, guns, fence, port].map(q => this.crowd(q, this.w.n));
+        // 비행장: 활주로, 격납고, 관제탑. 미사일 기지: 받침과 세워 둔 미사일
+        const G1 = [.42, .44, .46], G2 = [.62, .64, .66], cone = (r, h, y, c, n = 9) => paint(new THREE.ConeGeometry(r, h, n).translate(0, y + h / 2, 0), () => c), tube = (r, h, y, c, n = 9) => paint(new THREE.CylinderGeometry(r, r, h, n).translate(0, y + h / 2, 0), () => c);
+        const strip = this.merge([B(.9, 0, .2, 2.3, .16, 8.4, G1), ...[-3, -1.500, 0, 1.500, 3].map(z => B(.9, .16, z + .2, .18, .03, .8, [.96, .95, .88])), paint(new THREE.CylinderGeometry(1.35, 1.35, 2.6, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(Math.PI).rotateX(-Math.PI / 2).translate(-2.2, .1, -1.6), () => [1, 1, 1]), B(-2.1, 0, 1.900, .8, 2.3, .8, G2), B(-2.1, 2.3, 1.900, 1.3, .7, 1.3, [.35, .55, .65]), B(-2.1, 3, 1.900, 1.4, .16, 1.4, [1, 1, 1])]);
+        const mis = (k) => [tube(.34 * k, 2.6 * k, .7, [.93, .93, .9]), cone(.34 * k, .8 * k, .7 + 2.6 * k, [.85, .2, .15]), tube(.36 * k, .3 * k, 1.500, [1, 1, 1]), B(0, .7, 0, 1.3 * k, .7 * k, .08, G1), B(0, .7, 0, .08, .7 * k, 1.3 * k, G1)];
+        const silo = this.merge([paint(new THREE.CylinderGeometry(3.1, 3.4, .5, 6).translate(0, .25, 0), () => G2), paint(new THREE.CylinderGeometry(1.4, 1.4, .3, 12).translate(0, .62, 0), () => G1), ...mis(1.25), B(1.1, .5, 0, .3, 3.6, .3, [.75, .3, .2]), B(.7, 3, 0, .9, .18, .18, [.75, .3, .2]), B(-2.2, .5, -1.2, 1, .9, 1.4, [1, 1, 1])]);
+        this.jets = this.crowd(this.merge([paint(new THREE.CylinderGeometry(.42, .3, 3.6, 8).rotateX(Math.PI / 2), () => [.88, .9, .92]), paint(new THREE.SphereGeometry(.42, 8, 6).translate(0, 0, 1.8), () => [.35, .5, .6]), B(0, .05, .25, 5.4, .12, .95, [1, 1, 1]), B(0, .1, -1.6, 1.9, .1, .55, [1, 1, 1]), B(0, .1, -1.6, .12, 1, .6, [1, 1, 1]), ...[-1.4, 1.4].map(x => paint(new THREE.CylinderGeometry(.2, .2, .9, 7).rotateX(Math.PI / 2).translate(x, -.1, .5), () => G1))]), 200);
+        this.rockets = this.crowd(this.merge([...mis(1), cone(.3, 1.1, -.5, [1, .75, .2])]), 100);
+        this.booms = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .8, depthWrite: false }), 60);
+        this.booms.count = 0;
+        this.booms.setColorAt(0, new THREE.Color());
+        this.booms.frustumCulled = false;
+        this.scene.add(this.booms);
+        // 번호 순서: 막사, 농장, 탑, 돌 성벽, 시장, 벌목장, 채석장, 대포 탑, 나무 울타리, 항구, 비행장, 미사일 기지
+        this.works = [camp, farm, tower, ring, market, lumber, quarry, guns, fence, port, strip, silo].map(q => this.crowd(q, this.w.n));
     }
     crowd(g, n) { const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), n); m.count = 0; m.setColorAt(0, new THREE.Color()); m.frustumCulled = false; this.scene.add(m); return m; }
     merge(l) { const n = l.reduce((a, g) => a + g.attributes.position.count, 0), g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color']) {
@@ -398,10 +413,10 @@ export class View {
         if (!this.redo)
             return;
         this.redo = false;
-        const w = this.w, o = new THREE.Object3D(), c = new THREE.Color(), pal = this.u.uPal.value, n = Array(10).fill(0), K = [5, 4.4, 6.2, 4.7, 4.6, 4.8, 4.8, 5.4, 4.7, 4.7];
+        const w = this.w, o = new THREE.Object3D(), c = new THREE.Color(), pal = this.u.uPal.value, n = Array(12).fill(0), K = [5, 4.4, 6.2, 4.7, 4.6, 4.8, 4.8, 5.4, 4.7, 4.7, 5, 4.8];
         if (s)
             s.bld.forEach((b, i) => { if (!b || s.owner[i] < 0 || fog && !vis.has(i))
-                return; const era = s.players[s.owner[i]].era, u = b === 3 && era >= 5 ? 7 : b === 4 && era < 4 ? 8 : b === 8 ? 9 : b - 1, m = this.works[u], k = Math.max(.12, Math.min(1, 1 - (s.ready[i] - s.t) / RULES.time[b])), v = pal[s.owner[i]], f = b === 4 ? .22 : b === 3 ? .4 : .2, z = K[u]; o.position.set(w.x[i], this.hgt[i] - (b === 4 ? 1.6 : .5), w.y[i]); o.scale.set(z, z * k, z); o.rotation.set(0, b === 4 ? 0 : b === 8 && w.sail[i].length ? this.toSea(i) : hash(i, 3) * .7 - .35, 0); o.updateMatrix(); m.setMatrixAt(n[u], o.matrix); m.setColorAt(n[u]++, c.setRGB(1 + (v.x - 1) * f, 1 + (v.y - 1) * f, 1 + (v.z - 1) * f)); });
+                return; const era = s.players[s.owner[i]].era, u = b === 3 && era >= 5 ? 7 : b === 4 && era < 4 ? 8 : b === 8 ? 9 : b > 8 ? b + 1 : b - 1, m = this.works[u], k = Math.max(.12, Math.min(1, 1 - (s.ready[i] - s.t) / RULES.time[b])), v = pal[s.owner[i]], f = b === 4 ? .22 : b === 3 ? .4 : .2, z = K[u]; o.position.set(w.x[i], this.hgt[i] - (b === 4 ? 1.6 : .5), w.y[i]); o.scale.set(z, z * k, z); o.rotation.set(0, b === 4 ? 0 : b === 8 && w.sail[i].length ? this.toSea(i) : hash(i, 3) * .7 - .35, 0); o.updateMatrix(); m.setMatrixAt(n[u], o.matrix); m.setColorAt(n[u]++, c.setRGB(1 + (v.x - 1) * f, 1 + (v.y - 1) * f, 1 + (v.z - 1) * f)); });
         this.works.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
     }
     draw(s, c, fog, vis, m, t) {
@@ -444,7 +459,79 @@ export class View {
             q.visible = c.z > .26;
         this.build(s, fog, vis);
         this.people(s, fog, vis, c);
+        this.fly(s, fog, vis, c);
         this.r.render(this.scene, this.cam);
+    }
+    /** 비행기와 미사일이 떠 있는 높이. k는 간 만큼(0~1) */
+    lift(k, top) { return this.hgt[0] * 0 + 6 + Math.sin(Math.PI * Math.min(1, Math.max(0, k))) ** .6 * top; }
+    burst = [];
+    blown = new Set();
+    /** 터지는 중이면 계속 그려야 한다 */
+    busy() { return this.burst.length > 0; }
+    fly(s, fog, vis, c) {
+        const w = this.w, o = new THREE.Object3D(), col = new THREE.Color(), pal = this.u.uPal.value, big = Math.max(1, Math.min(3.4, 1.25 / c.z)), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
+        let n = 0, r = 0, b = 0;
+        const now = performance.now() / 1000;
+        if (s) {
+            for (const q of s.armies) {
+                if (!q.air || n > 190)
+                    continue;
+                const f = here(q), g = q.path[q.i + 1];
+                if (g === undefined || fog && q.o && !vis.has(f) && !vis.has(g))
+                    continue;
+                const k = Math.min(1, q.p), x = w.x[f] + (w.x[g] - w.x[f]) * k, y = w.y[f] + (w.y[g] - w.y[f]) * k, a = Math.atan2(w.x[g] - w.x[f], w.y[g] - w.y[f]), v = pal[q.o], m = q.n >= 150 ? 3 : q.n >= 50 ? 2 : 1;
+                for (let i = 0; i < m; i++) {
+                    const z = 6.4 * big, d = i ? (i % 2 ? 1 : -1) * 4.4 * z : 0, e = i ? -3 * z : 0;
+                    o.position.set(x + Math.cos(a) * d + Math.sin(a) * e, this.lift(k, 60), y - Math.sin(a) * d + Math.cos(a) * e);
+                    o.scale.setScalar(z);
+                    o.rotation.set(0, a, 0);
+                    o.updateMatrix();
+                    this.jets.setMatrixAt(n, o.matrix);
+                    this.jets.setColorAt(n++, col.setRGB(.35 + v.x * .65, .35 + v.y * .65, .35 + v.z * .65));
+                }
+            }
+            for (const m of s.miss) {
+                const x0 = w.x[m.from], y0 = w.y[m.from], x1 = w.x[m.to], y1 = w.y[m.to], k = (s.t - m.t0) / (m.t1 - m.t0);
+                if (k >= 1) {
+                    if (!this.blown.has(m.id)) {
+                        this.blown.add(m.id);
+                        this.burst.push({ x: x1, y: y1, h: this.hgt[m.to], t: now });
+                    }
+                    continue;
+                }
+                if (r > 98 || k < 0)
+                    continue;
+                const at = (u) => new THREE.Vector3(x0 + (x1 - x0) * u, 8 + Math.sin(Math.PI * u) * Math.min(420, 90 + Math.hypot(x1 - x0, y1 - y0) * .3), y0 + (y1 - y0) * u), p = at(k);
+                dir.copy(at(Math.min(1, k + .02))).sub(at(Math.max(0, k - .02))).normalize();
+                o.position.copy(p);
+                o.quaternion.setFromUnitVectors(up, dir);
+                o.scale.setScalar(6.500 * big);
+                o.updateMatrix();
+                this.rockets.setMatrixAt(r, o.matrix);
+                this.rockets.setColorAt(r++, col.setRGB(1, 1, 1));
+            }
+        }
+        this.burst = this.burst.filter(q => now - q.t < 1.500);
+        for (const q of this.burst) {
+            const k = (now - q.t) / 1.500;
+            for (const [d, z, h] of [[0, 1, 0xffe9a0], [.08, .78, 0xff9a3c], [.2, .6, 0x6b5a50]]) {
+                const u = Math.max(0, Math.min(1, (k - d) / (1 - d)));
+                if (!u || b > 58)
+                    continue;
+                o.position.set(q.x, q.h + u * 26, q.y);
+                o.quaternion.identity();
+                o.scale.setScalar(Math.max(.01, 62 * z * Math.sin(Math.PI * Math.sqrt(u))));
+                o.updateMatrix();
+                this.booms.setMatrixAt(b, o.matrix);
+                this.booms.setColorAt(b++, col.setHex(h));
+            }
+        }
+        for (const [m, k] of [[this.jets, n], [this.rockets, r], [this.booms, b]]) {
+            m.count = k;
+            m.instanceMatrix.needsUpdate = true;
+            if (m.instanceColor)
+                m.instanceColor.needsUpdate = true;
+        }
     }
     /** 병력이 있는 칸과 움직이는 부대에 병사를 세운다 */
     people(s, fog, vis, c) {
@@ -473,6 +560,8 @@ export class View {
                 squad(w.x[i], w.y[i] + (cap || s.bld[i] === 3 ? 16 : 4), this.hgt[i], 0, p, s.troops[i]);
             } });
             for (const q of s.armies) {
+                if (q.air)
+                    continue;
                 const f = here(q);
                 if (!inn(f) || fog && q.o && !vis.has(f))
                     continue;
