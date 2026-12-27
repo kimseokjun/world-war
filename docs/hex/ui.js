@@ -648,6 +648,8 @@ function dockView() {
         const k = sel === p.capital ? '성채' : b ? BUILD[b] : '빈 땅', n = share(S, sel);
         h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 1 && S.ready[sel] <= S.t || sel === p.capital ? S.cut[sel] ? '<br>수도와 길이 끊겨서 부대를 못 보내' : `<br>여기서 나라 병력 <b>${num(p.pool)}명</b>을 보낼 수 있어` : ''}${b === 10 && (S.cool[sel] ?? 0) > S.t ? ` · 다음 발까지 ${wait(S.cool[sel] - S.t)}` : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>쳐들어오면 ${num(n + S.troops[sel])}명이 지켜${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
     }
+    else if ((coach < 1 && running || net && p.lands === 1) && p.pool < 8 && !p.has[6] && !p.has[7] && !working(S, 0))
+        h = '병력은 0명에서 시작해. <b>모이는 동안 건설</b>에서 벌목장과 채석장부터 지어봐';
     else if (coach < 1 && running)
         h = '<b>수도(★)에서 옆 땅으로 끌어봐.</b> 갈 곳을 눌러도 돼. 아래에서 보낼 비율을 골라';
     else if (coach === 1 && S.t < 150)

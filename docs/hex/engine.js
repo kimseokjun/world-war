@@ -6,7 +6,7 @@ export const RULES = {
     guard: [1, 1.35, 1, 1.15, 1], riverGuard: 1.25, seaGuard: 1.5, capGuard: 1.4, cut: .7,
     hit: .2, bite: 1.5, shot: .08, // 싸움은 1대1로 같이 줄어든다. 초당 줄어드는 인원(맞붙은 인원의 비율, 고정), 성벽 위에서 쏘는 비율
     wild: [2, 7], // 주인 없는 땅을 지키는 병력(최소, 최대)
-    start: 60, base: 150, land: 15, curve: .8, grow: .07, growBase: 10, pause: 30,
+    start: 0, base: 150, land: 15, curve: .8, grow: .07, growBase: 10, pause: 30,
     // 나라 병력은 땅마다 똑같이 나뉘어 지킨다. 수도는 capHold만큼 더, 끊긴 땅은 cutHold만큼만
     capHold: .1, cutHold: .3,
     hour: 24, // 자원과 건물 값을 정할 때 쓰는 단위(게임 시간 초). 온라인에서는 실제 30분이다
