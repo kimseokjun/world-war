@@ -15,7 +15,8 @@ export const RULES = {
     // 시대마다 지을 수 있는 건물 수(위와 같은 차례). 뺏은 건물도 세지만, 넘쳐도 그대로 쓴다
     max: [[], [1, 2, 3, 4, 5, 7, 9, 12], [0, 2, 4, 6, 8, 10, 13, 16], [0, 0, 3, 5, 8, 11, 15, 20], [0, 8, 12, 18, 25, 35, 45, 60], [0, 0, 3, 5, 7, 9, 12, 15], [2, 4, 6, 8, 10, 12, 15, 18], [2, 4, 6, 8, 10, 12, 15, 18], [0, 0, 0, 1, 2, 3, 4, 6], [0, 0, 0, 0, 0, 0, 2, 4], [0, 0, 0, 0, 0, 0, 0, 3]],
     // 공수: 닿는 칸 수, 한 칸을 나는 초, 내리면서 싸울 때 더 잃는 배수. 미사일: 닿는 칸 수, 날아가는 초, 다시 쏠 때까지, 맞은 칸과 옆 칸이 잃는 몫, 한 발 값
-    air: [20, .1, 1.25], shell: [30, .8, 48], blast: [.7, .35], shot1: [0, 1500, 2000],
+    air: [20, .1, 1.25], shell: [30, .8, 48], blast: [.7, .35], shot1: [0, 1500, 2000], safe: 288, late1: .8, // 늦게 온 사람: 지켜주는 초, 다른 나라 평균의 몇 배로 시작하는지
+    far: 8,
     keep: 10, work: 10, town: 5, yield: [[0, 0, 1], [0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 0, .5]], coin: 2, stock: [100, 60, 0], buy: 2, loot: .5, // 1시간마다: 성채, 전용 건물, 도시 금, 지형별 땅 한 칸. 금이 나오는 시대, 처음 자원, 목재·석재 1을 사는 금, 성채를 뺏으면 가져가는 몫
     // 성채를 올리는 값과 시간(시간 단위)
     era: [[0, 0, 0, 0], [200, 100, 0, 1], [700, 500, 0, 2], [1800, 1800, 1200, 3], [4000, 5000, 4000, 5], [9000, 11000, 12000, 7], [16000, 20000, 28000, 9], [28000, 36000, 55000, 12]],
@@ -294,15 +295,18 @@ export const stride = (w, s, a, k = a.i + 1, to = s.owner[a.path[k]]) => a.air ?
 export function whyFire(w, s, o, a, c) { if (!field(s, o, a, 10))
     return '다 지은 미사일 기지에서만 쏠 수 있어'; if (!(c >= 0 && c < w.n) || w.t[c] === 2 || c === a)
     return '거기로는 못 쏴'; if (w.far(a, c) > RULES.shell[0])
-    return `${RULES.shell[0]}칸 안에만 쏠 수 있어`; if ((s.cool[a] ?? 0) > s.t)
+    return `${RULES.shell[0]}칸 안에만 쏠 수 있어`; if (s.owner[c] !== o && guarded(s, s.owner[c]))
+    return '새로 들어와서 보호받는 나라야'; if ((s.cool[a] ?? 0) > s.t)
     return '아직 다음 미사일을 준비하는 중이야'; return lack(s.players[o], RULES.shot1); }
 export function fire(w, s, o, a, c) { if (s.winner >= 0 || whyFire(w, s, o, a, c))
-    return false; pay(s.players[o], RULES.shot1); s.cool[a] = s.t + RULES.shell[2]; s.miss.push({ id: s.next++, o, from: a, to: c, t0: s.t, t1: s.t + RULES.shell[1] }); return true; }
+    return false; pay(s.players[o], RULES.shot1); s.players[o].safe = 0; s.cool[a] = s.t + RULES.shell[2]; s.miss.push({ id: s.next++, o, from: a, to: c, t0: s.t, t1: s.t + RULES.shell[1] }); return true; }
+/** 새로 들어와서 보호받는 나라인가 */
+export const guarded = (s, o) => o >= 0 && (s.players[o].safe ?? 0) > s.t;
 /** 터진다: 맞은 칸 건물을 부수고, 그 칸과 옆 칸의 병력을 누구 것이든 줄인다. 성채는 안 부서진다 */
 function boom(w, s, m) {
     const c = m.to, v = s.owner[c];
     for (const i of [c, ...w.near[c]]) {
-        if (i < 0)
+        if (i < 0 || s.owner[i] !== m.o && guarded(s, s.owner[i]))
             continue;
         const f = RULES.blast[i === c ? 0 : 1], o = s.owner[i];
         if (o >= 0 && !s.lent[i])
@@ -312,7 +316,7 @@ function boom(w, s, m) {
             if (!a.air && here(a) === i)
                 a.n *= 1 - f;
     }
-    if (s.bld[c] && (v < 0 || s.players[v].capital !== c)) {
+    if (s.bld[c] && (v === m.o || !guarded(s, v)) && (v < 0 || s.players[v].capital !== c)) {
         if (v >= 0 && !s.lent[c]) {
             s.players[v].pool += s.troops[c];
             s.troops[c] = 0;
@@ -685,6 +689,9 @@ const spell = (n, m) => { let t = 0, d = m; for (; d > .01 && t < 200; t += .5)
     d -= (Math.min(n, d) * RULES.hit + RULES.bite) * .5; return t; };
 /** 이 길을 n명이 갈 때 걸리는 시간, 남는 병력, 전멸하는 자리(없으면 -1). 성벽 부수는 시간과 화살까지 센다. see가 거짓인 칸은 모르는 땅으로 친다 */
 export function forecast(w, s, me, q, n, see) {
+    const wall = q.findIndex((c, k) => k > 0 && c < w.n && s.owner[c] !== me && guarded(s, s.owner[c]));
+    if (wall > 0)
+        return { t: 0, left: 0, stop: wall, blind: 0, safe: true };
     let t = 0, m = n, blind = 0;
     const air = hop(w, s, me, q);
     const used = new Set(), guns = s.towers.filter(c => s.owner[c] !== me && s.troops[c] >= 1 && (!see || see(c)));
@@ -778,7 +785,7 @@ export function step(w, s, dt) {
     for (const a of s.armies) {
         const to = a.path[a.i + 1], was = a.fight;
         a.fight = false;
-        if (to === undefined)
+        if (to === undefined || s.owner[to] !== a.o && guarded(s, s.owner[to]))
             continue;
         const v0 = s.owner[to], brink = a.air ? .95 : .45, hitting = v0 >= 0 && v0 !== a.o && a.p >= brink;
         if (hitting) {
@@ -817,6 +824,8 @@ export function step(w, s, dt) {
             a.fight = true;
             goal.has(to) ? goal.get(to).push(a) : goal.set(to, [a]);
             const v = s.owner[to];
+            if (v >= 0)
+                s.players[a.o].safe = 0;
             if (!was && v >= 0)
                 s.ev.push({ t: s.t, type: 'hit', by: a.o, vs: v, at: to });
         }
@@ -852,12 +861,12 @@ export function step(w, s, dt) {
     s.shots = [];
     for (const c of s.towers) {
         const o = s.owner[c], m = s.troops[c];
-        if (o < 0 || m < 1)
+        if (o < 0 || m < 1 || guarded(s, o))
             continue;
         const near = w.wide(c), R = range(s, o);
         let b = null, d = 99;
         for (const a of s.armies) {
-            if (a.o === o || a.n < 1)
+            if (a.o === o || a.n < 1 || guarded(s, a.o))
                 continue;
             if (a.air && a.p < .6)
                 continue;
@@ -891,6 +900,15 @@ export function step(w, s, dt) {
                 rest(s, a, c);
             continue;
         }
+        if (s.owner[to] !== a.o && guarded(s, s.owner[to])) {
+            if (c < w.n && !a.air)
+                rest(s, a, c);
+            else {
+                s.players[a.o].pool += a.n;
+                a.n = 0;
+            }
+            continue;
+        } // 보호받는 나라 앞에서는 멈춘다
         if (to >= w.n && c < w.n && !a.back && !isPort(s, a.o, c)) {
             rest(s, a, c);
             continue;

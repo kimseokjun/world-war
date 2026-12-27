@@ -1,4 +1,4 @@
-import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop } from './engine.js';
+import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w, s, dt) { let done = false; for (const p of s.players)
     if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) {
@@ -105,7 +105,7 @@ export function think(w, s, me) {
             q.forEach(i => busy.add(i));
             continue;
         }
-        const by = [...new Set(w.near[c].concat(...w.near[c].filter(j => j >= 0).map(j => w.near[j])).filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j)).map(j => s.owner[j]))];
+        const by = [...new Set(w.near[c].concat(...w.near[c].filter(j => j >= 0).map(j => w.near[j])).filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j) && !guarded(s, s.owner[j])).map(j => s.owner[j]))];
         if (by.length && n >= 20) {
             const t = by.sort((x, y) => s.players[x].total - s.players[y].total)[0], cap = s.players[t].capital;
             q = cap >= 0 && n > 80 ? route(w, c, cap, i => mine(i) || s.owner[i] === t || s.owner[i] < 0, i => mine(i) ? 0 : 1 + (walled(s, i) ? 8 : 0) + (s.bld[i] === 3 ? 3 : 0)) : null;
@@ -143,7 +143,7 @@ export function think(w, s, me) {
     if (p.era >= RULES.need[9]) {
         const aim = (from, r, val) => { let b = -1, t = 0; for (let k = 0; k < 120; k++) {
             const i = Math.floor(rand(s) * w.n);
-            if (s.owner[i] < 0 || mine(i) || w.t[i] === 2 || w.far(from, i) > r)
+            if (s.owner[i] < 0 || mine(i) || guarded(s, s.owner[i]) || w.t[i] === 2 || w.far(from, i) > r)
                 continue;
             const v = val(i);
             if (v > t) {
@@ -228,7 +228,7 @@ const dist = (w, a, b) => Math.hypot(w.x[a] - w.x[b], w.y[a] - w.y[b]);
 const left = (w, s, me, q, n) => forecast(w, s, me, q, n).left;
 function border(w, s, me) { const o = new Set(); s.owner.forEach((v, i) => { if (v === me)
     for (const j of w.adj[i])
-        if (s.owner[j] >= 0 && s.owner[j] !== me)
+        if (s.owner[j] >= 0 && s.owner[j] !== me && !guarded(s, s.owner[j]))
             o.add(s.owner[j]); }); return [...o]; }
 /** 항구 c에서 배로 갈 만한 해안과, 내려서 이어 먹는 길. 가깝고 덜 지키는 곳을 고른다 */
 function cruise(w, s, me, c, busy) {
@@ -246,7 +246,7 @@ function cruise(w, s, me, c, busy) {
                     continue;
                 }
                 const o = s.owner[v];
-                if (o === me || busy.has(v) || walled(s, v) || s.bld[v] === 3)
+                if (o === me || busy.has(v) || guarded(s, o) || walled(s, v) || s.bld[v] === 3)
                     continue;
                 const k = -d * .5 - (o < 0 ? s.troops[v] : hold(w, s, v)) * .6 + (o < 0 ? w.adj[v].filter(j => s.owner[j] < 0).length * 3 : 0) + rand(s) * 14;
                 if (k > top) {

@@ -1,4 +1,4 @@
-import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop } from './engine.js';
+import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w: World, s: State, dt: number) { let done = false; for (const p of s.players) if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) { p.think = EVERY[s.level] * (.8 + rand(s) * .4); think(w, s, p.id); done = true; } }
 /** 한 나라가 한 번 생각한다: 막기, 짓기, 빈 땅 먹기, 이웃 치기 */
@@ -28,7 +28,7 @@ export function think(w: World, s: State, me: number) {
   // 3. 나가 있는 부대: 이어서 넓히거나 치고, 국경이면 지키고, 할 일이 없으면 돌아온다
   let turns = 4; for (const a of s.armies.filter(a => a.o === me && idle(a) && !a.held).sort(() => rand(s) - .5)) {
     if (!turns--) break; const c = here(a), n = a.n; let q = n >= 10 ? spread(w, s, me, c, busy, -1, 8) : null; if (q && left(w, s, me, q, n) >= 3 && reroute(w, s, me, a.id, q)) { q.forEach(i => busy.add(i)); continue; }
-    const by = [...new Set(w.near[c].concat(...w.near[c].filter(j => j >= 0).map(j => w.near[j])).filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j)).map(j => s.owner[j]))];
+    const by = [...new Set(w.near[c].concat(...w.near[c].filter(j => j >= 0).map(j => w.near[j])).filter(j => j >= 0 && s.owner[j] >= 0 && !mine(j) && !guarded(s, s.owner[j])).map(j => s.owner[j]))];
     if (by.length && n >= 20) { const t = by.sort((x, y) => s.players[x].total - s.players[y].total)[0], cap = s.players[t].capital; q = cap >= 0 && n > 80 ? route(w, c, cap, i => mine(i) || s.owner[i] === t || s.owner[i] < 0, i => mine(i) ? 0 : 1 + (walled(s, i) ? 8 : 0) + (s.bld[i] === 3 ? 3 : 0)) : null; if (q && q.length < 30 && left(w, s, me, q, n) > n * .15 && reroute(w, s, me, a.id, q)) continue; q = spread(w, s, me, c, busy, t, 6, n > 150); if (q && left(w, s, me, q, n) > n * .25 && reroute(w, s, me, a.id, q)) { q.forEach(i => busy.add(i)); continue; } if (n < p.limit * .2 && rand(s) < .93) continue; }
     recall(w, s, me, a.id);
   }
@@ -37,7 +37,7 @@ export function think(w: World, s: State, me: number) {
     const c = base[Math.floor(rand(s) * base.length)], q = spread(w, s, me, c, busy, -1, 34); if (!q) break; let n = q.reduce((a, i) => a + (mine(i) ? 0 : s.troops[i]), 5); if (n > free) break; if (left(w, s, me, q, n) < 4) { n *= 1.5; if (n > free) break; } if (!send(w, s, me, q, n)) break; free -= n; q.forEach(i => busy.add(i));
   }
   // 비행기와 미사일: 닿는 적 땅 몇 곳을 살펴서, 미사일은 건물과 병력이 많은 곳에, 병력은 허술한 건물에
-  if (p.era >= RULES.need[9]) { const aim = (from: number, r: number, val: (i: number) => number) => { let b = -1, t = 0; for (let k = 0; k < 120; k++) { const i = Math.floor(rand(s) * w.n); if (s.owner[i] < 0 || mine(i) || w.t[i] === 2 || w.far(from, i) > r) continue; const v = val(i); if (v > t) { t = v; b = i; } } return b; };
+  if (p.era >= RULES.need[9]) { const aim = (from: number, r: number, val: (i: number) => number) => { let b = -1, t = 0; for (let k = 0; k < 120; k++) { const i = Math.floor(rand(s) * w.n); if (s.owner[i] < 0 || mine(i) || guarded(s, s.owner[i]) || w.t[i] === 2 || w.far(from, i) > r) continue; const v = val(i); if (v > t) { t = v; b = i; } } return b; };
     for (const a of fields(s, me, 10)) if (rand(s) < .2) { const c = aim(a, RULES.shell[0], i => (s.bld[i] ? 20 : 0) + s.troops[i] + (s.bld[i] > 8 ? 60 : 0)); if (c >= 0 && !whyFire(w, s, me, a, c)) fire(w, s, me, a, c); }
     const l = fields(s, me, 9), a = l[Math.floor(rand(s) * l.length)]; if (a !== undefined && free >= 60 && rand(s) < .12) { const c = aim(a, RULES.air[0], i => busy.has(i) || walled(s, i) ? 0 : (s.bld[i] ? 30 : 8) / (4 + hold(w, s, i))); if (c >= 0 && hop(w, s, me, [a, c])) { const n = Math.min(free * .6, Math.max(50, hold(w, s, c) * 2.2)); if (left(w, s, me, [a, c], n) > n * .35 && send(w, s, me, [a, c], n)) { free -= n; busy.add(c); } } } }
   // 배: 걸어서 먹을 빈 땅이 없거나 가끔씩, 항구에서 바다 건너 빈 땅이나 약한 해안을 친다
@@ -54,11 +54,11 @@ export function think(w: World, s: State, me: number) {
 }
 const dist = (w: World, a: number, b: number) => Math.hypot(w.x[a] - w.x[b], w.y[a] - w.y[b]);
 const left = (w: World, s: State, me: number, q: number[], n: number) => forecast(w, s, me, q, n).left;
-function border(w: World, s: State, me: number) { const o = new Set<number>(); s.owner.forEach((v, i) => { if (v === me) for (const j of w.adj[i]) if (s.owner[j] >= 0 && s.owner[j] !== me) o.add(s.owner[j]); }); return [...o]; }
+function border(w: World, s: State, me: number) { const o = new Set<number>(); s.owner.forEach((v, i) => { if (v === me) for (const j of w.adj[i]) if (s.owner[j] >= 0 && s.owner[j] !== me && !guarded(s, s.owner[j])) o.add(s.owner[j]); }); return [...o]; }
 /** 항구 c에서 배로 갈 만한 해안과, 내려서 이어 먹는 길. 가깝고 덜 지키는 곳을 고른다 */
 function cruise(w: World, s: State, me: number, c: number, busy: Set<number>): number[] | null {
   const prev = new Map<number, number>([[c, -1]]); let f = [c], best = -1, top = -Infinity;
-  for (let d = 0; d < 70 && f.length; d++) { const nx: number[] = []; for (const u of f) for (const v of w.sail[u]) { if (prev.has(v)) continue; prev.set(v, u); if (v >= w.n) { nx.push(v); continue; } const o = s.owner[v]; if (o === me || busy.has(v) || walled(s, v) || s.bld[v] === 3) continue; const k = -d * .5 - (o < 0 ? s.troops[v] : hold(w, s, v)) * .6 + (o < 0 ? w.adj[v].filter(j => s.owner[j] < 0).length * 3 : 0) + rand(s) * 14; if (k > top) { top = k; best = v; } } f = nx; }
+  for (let d = 0; d < 70 && f.length; d++) { const nx: number[] = []; for (const u of f) for (const v of w.sail[u]) { if (prev.has(v)) continue; prev.set(v, u); if (v >= w.n) { nx.push(v); continue; } const o = s.owner[v]; if (o === me || busy.has(v) || guarded(s, o) || walled(s, v) || s.bld[v] === 3) continue; const k = -d * .5 - (o < 0 ? s.troops[v] : hold(w, s, v)) * .6 + (o < 0 ? w.adj[v].filter(j => s.owner[j] < 0).length * 3 : 0) + rand(s) * 14; if (k > top) { top = k; best = v; } } f = nx; }
   if (best < 0) return null; const q = [best]; let k = best; while ((k = prev.get(k)!) >= 0) q.push(k); q.reverse(); const want = s.owner[best];
   for (let i = 0; i < 7; i++) { const l = w.adj[q[q.length - 1]].filter(v => s.owner[v] === want && !busy.has(v) && !q.includes(v) && !walled(s, v) && s.bld[v] !== 3).sort((a, b) => s.troops[a] + w.cost(q[q.length - 1], a) - s.troops[b] - w.cost(q[q.length - 1], b)); if (!l.length) break; q.push(l[0]); } return q;
 }

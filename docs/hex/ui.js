@@ -1,4 +1,4 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
@@ -35,9 +35,9 @@ function circle(c, r) { const k = c + ':' + r; if (k !== ringOf) {
 function render(now) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
-    const r = R0() * cam.z, fog = !!S, path = draw ?? ways.flat();
+    const r = R0() * cam.z, fog = false, path = draw ?? ways.flat();
     const tip = draw ? draw[draw.length - 1] : -1;
-    marks = { path: path && path.length > 1 ? path : [], sel: S ? sel : pickAt, near: S && hopFrom >= 0 ? circle(hopFrom, RULES.air[0]) : S && fireFrom >= 0 ? circle(fireFrom, RULES.shell[0]) : S && mode2 === 8 ? w.coast.filter(i => S.owner[i] === 0 && !S.bld[i] && i !== S.players[0].capital) : S && tip >= 0 && tip < w.n ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
+    marks = { path: path && path.length > 1 ? path : [], sel: S && !pick ? sel : pickAt, near: S && hopFrom >= 0 ? circle(hopFrom, RULES.air[0]) : S && fireFrom >= 0 ? circle(fireFrom, RULES.shell[0]) : S && mode2 === 8 ? w.coast.filter(i => S.owner[i] === 0 && !S.bld[i] && i !== S.players[0].capital) : S && tip >= 0 && tip < w.n ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
     view.draw(S, cam, fog, seen, marks, now / 1000);
     const on = (x, y) => x > -60 && x < W + 60 && y > -60 && y < H + 60;
     g.strokeStyle = '#fff8';
@@ -136,6 +136,11 @@ function render(now) {
                 g.fillText(t, x, Y);
             }
         }
+    }
+    if (pickAt >= 0 && (pick || !S)) {
+        const [x, y] = pt(pickAt, 16);
+        if (on(x, y))
+            flag(x, y, Math.max(17, r * .3));
     }
     if (r > 11)
         for (let i = 0; i < w.n; i++)
@@ -255,18 +260,13 @@ function token(a, x, y, r, now) {
     g.fillText(t, x, y + 1);
 }
 function look() { if (!S)
-    return; const f = []; S.owner.forEach((o, i) => { if (o === 0)
-    f.push(i); }); for (const a of S.armies)
-    if (a.o === 0)
-        f.push(here(a)); for (const [a, b] of w.d.sea) {
-    if (S.owner[a] === 0)
-        f.push(b);
-    if (S.owner[b] === 0)
-        f.push(a);
-} seen = view.look(f, 5); view.stale(); for (const i of seen)
-    if (S.owner[i] > 0)
-        met.add(S.owner[i]); }
+    return; if (!seen.size)
+    seen = new Set(w.grid.map((_, i) => i)); view.stale(); for (const p of S.players)
+    if (p.id && p.alive)
+        met.add(p.id); }
 /* ---------- 온라인 ---------- */
+/** 들어갈 서버를 구경하며 시작할 땅을 고르는 중 */
+let pick = null;
 let net = null, room = null, busy = false, touched = 0, late = false;
 const asked = new Set();
 /** 게임 시간 t초를 실제 시간 글로 */
@@ -366,6 +366,11 @@ async function lobbyView(r) {
         put('netB', '<p class="note">이 게임 전용 이름과 비밀번호야. 다른 곳에서 쓰는 비밀번호는 넣지 마.</p><form id="lf"><input id="ln" placeholder="이름 (2~10글자)" autocomplete="username" maxlength="10"><input id="lp" type="password" placeholder="비밀번호 (6글자 이상)" autocomplete="current-password" maxlength="60"><div class="row"><button class="bar go" data-a="login"><span>로그인</span></button><button type="button" class="bar " data-a="join"><span>처음이야, 가입</span></button></div></form>');
         return;
     }
+    if (pick) {
+        const g = pick.gift, o = pickAt >= 0 ? S.owner[pickAt] : -1;
+        put('netB', `<p class="big">${nick(pick.open, pick.no)}</p><p>${pickAt < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 빈 땅이나 AI 나라 땅이면 어디든 돼' : `<b>${w.place(pickAt)}</b> · ${SHAPE[w.t[pickAt]]}${o > 0 ? ` · ${esc(S.players[o].name)} 땅` : ''}`}</p><p class="note">늦게 와도 괜찮아. 둘레 땅 <b>${num(g.lands)}칸</b>, 병력 <b>${num(g.pool)}명</b>, <b>${ERAS[g.era]}</b> 시대로 시작하고, <b>${left(g.safe * pick.speed * 1000)}</b> 동안 아무도 못 쳐들어와</p><button class="bar go wide" data-a="spawn"${pickAt < 0 ? ' disabled' : ''}><span>여기서 시작하기</span></button><button class="bar wide" data-a="again"><span>서버 목록</span></button>`);
+        return;
+    }
     if (r?.people && !r.on)
         room = r;
     if (room) {
@@ -384,8 +389,8 @@ async function lobbyView(r) {
         put('netB', `<p>${esc(l.why ?? '')}</p><button class="bar " data-a="again"><span>다시 해보기</span></button>`);
         return;
     }
-    const now = l.now, on = l.games.some(g => g.status !== 'done');
-    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => { const wait = g.status === 'open', done = g.status === 'done', can = g.mine || !done && g.people < l.most; return `<li><div><b>${nick(g.open, g.no)}</b><span>${done ? `끝났어. ${g.win ? '내가 이겼어!' : `${esc(g.won)} 승리`}` : wait ? `${left(g.open - now)} 뒤 열려` : `${left(g.till - now)} 뒤 끝나`}</span>${done ? '' : `<span>${wait ? '신청' : '사람'} ${g.people}/${l.most}명${g.mine ? wait ? ', 신청했어' : ', 하는 중이야' : ''}</span>`}</div>${can ? `<button class="bar ${done ? '' : 'go'}" data-a="${g.mine && !wait ? 'open' : 'enter'}" data-g="${g.id}"><span>${done ? '결과 보기' : !wait ? '들어가기' : g.mine ? '땅 고르기' : '신청하기'}</span></button>` : done ? '' : '<span>다 찼어</span>'}</li>`; }).join('')}</ul>` : ''}<p class="note">${l.games.some(g => g.status === 'open') ? '신청하면 시작할 땅을 미리 고를 수 있어' : `${on ? '' : '지금은 열린 서버가 없어. '}다음 서버는 ${when(l.next)}에 열려. 하루 전부터 신청하고 시작할 땅을 고를 수 있어`}</p><button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
+    const now = l.now;
+    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => { const wait = g.status === 'open', done = g.status === 'done', can = g.mine || !done && g.people < l.most; return `<li><div><b>${nick(g.open, g.no)}</b><span>${done ? `끝났어. ${g.win ? '내가 이겼어!' : g.won ? `${esc(g.won)} 승리` : ''}` : wait ? `${left(g.open - now)} 뒤 열려` : `${left(g.till - now)} 뒤 끝나`}</span>${done ? '' : `<span>${wait ? '신청' : '사람'} ${g.people}/${l.most}명${g.mine ? wait ? ', 신청했어' : ', 하는 중이야' : ''}</span>`}</div>${can ? `<button class="bar ${done ? '' : 'go'}" data-a="${g.mine && !wait ? 'open' : wait ? 'enter' : 'scout'}" data-g="${g.id}"><span>${done ? '결과 보기' : wait ? g.mine ? '땅 고르기' : '신청하기' : '들어가기'}</span></button>` : done ? '' : '<span>다 찼어</span>'}</li>`; }).join('')}</ul>` : '<p class="note">지금은 열린 서버가 없어. 새 서버가 열리면 여기에 나와</p><button class="bar wide" data-a="again"><span>새로고침</span></button>'}<button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
 }
 $('net').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
@@ -395,6 +400,13 @@ $('net').addEventListener('click', async (e) => {
     if (busy)
         return;
     const a = b.dataset.a, val = (i) => $(i).value;
+    if (a === 'close' || a === 'again') {
+        if (pick) {
+            pick = null;
+            S = null;
+            whole();
+        }
+    }
     if (a === 'close') {
         document.body.classList.remove('net');
         room = null;
@@ -411,7 +423,7 @@ $('net').addEventListener('click', async (e) => {
     }
     busy = true;
     b.setAttribute('disabled', '');
-    const r = a === 'login' || a === 'join' ? await ask(a, { name: val('ln'), pw: val('lp') }) : a === 'enter' ? await ask('enter', { g: +b.dataset.g }) : a === 'open' ? { ok: true, g: +b.dataset.g, on: true } : a === 'quit' ? await ask(a, { g: room.g }) : await ask(a);
+    const r = a === 'login' || a === 'join' ? await ask(a, { name: val('ln'), pw: val('lp') }) : a === 'enter' || a === 'scout' ? await ask(a, { g: +b.dataset.g }) : a === 'spawn' ? await ask('enter', { g: pick.g, c: pickAt }) : a === 'open' ? { ok: true, g: +b.dataset.g, on: true } : a === 'quit' ? await ask(a, { g: room.g }) : await ask(a);
     busy = false;
     b.removeAttribute('disabled');
     if (!r.ok) {
@@ -429,13 +441,21 @@ $('net').addEventListener('click', async (e) => {
         pickAt = -1;
         dirty = true;
     }
+    if (r.scout) {
+        pick = r;
+        pickAt = -1;
+        S = unpack(w, r.scout);
+        look();
+        dirty = true;
+    }
     if (r.on && r.g) {
+        pick = null;
         join(r.g);
         return;
     }
     lobbyView(r);
 });
-async function join(g) { room = null; clear(); net = null; await pull(true, g); if (!net)
+async function join(g) { room = null; pick = null; pickAt = -1; clear(); net = null; await pull(true, g); if (!net)
     return; coach = 9; document.body.classList.remove('title', 'net'); document.body.classList.add('live'); running = true; touched = performance.now(); if (jail().capital >= 0)
     centre(jail().capital, small() ? 1.15 : 1.5); board(); if (S && (S.winner >= 0 || !jail().alive))
     over(); }
@@ -484,7 +504,7 @@ function board() {
         castle();
     const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands);
     put('rankT', `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
-    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 6 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
+    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 6 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}${guarded(S, q.id) ? ', 보호 중' : ''}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : '') + (guarded(S, 0) ? `<li class="note">${wait(S.players[0].safe - S.t)} 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
     const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
     put('mineL', (ar.map(a => `<button data-m="${a.id}" aria-pressed="${selArmy === a.id}">${ico('flag')}<span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? `돌아오는 중, ${wait(eta(a))} 남음` : idle(a) ? '머무는 중' : `${wait(eta(a))} 뒤 도착`}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}">${ico('tower')}<span>${w.place(i)} 수비탑</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}" aria-label="예약 취소">${ico('clock')}<span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
     put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));
@@ -555,7 +575,7 @@ function dockView() {
     }
     else if (path) {
         const q = forecast(w, S, 0, path, src, i => seen.has(i)), e = path[path.length - 1], mine = S.owner[e] === 0;
-        h = `<b>${num(src)}명</b> ${hop(w, S, 0, path) ? w.far(path[0], path[1]) : path.length - 1}칸${hop(w, S, 0, path) ? '(비행기로)' : path.some(i => i >= w.n) ? '(배로)' : ''} · ${q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${q.blind ? ' · 안 보이는 칸 있음' : ''}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
+        h = `<b>${num(src)}명</b> ${hop(w, S, 0, path) ? w.far(path[0], path[1]) : path.length - 1}칸${hop(w, S, 0, path) ? '(비행기로)' : path.some(i => i >= w.n) ? '(배로)' : ''} · ${q.safe ? '<em>새로 들어와서 보호받는 나라야. 지금은 못 들어가</em>' : q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${q.safe ? '' : mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
     }
     else if (a)
         h = `<b>${w.place(here(a))}</b> 부대 <b>${num(a.n)}명</b> · ${a.fight || a.held ? '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '이 칸과 옆 6칸을 지켜' : '이동 중'}<br><small>갈 곳을 누르면 움직여. 비율을 낮추면 일부만 보내</small>`;
@@ -832,7 +852,7 @@ function aim(c) {
     if (small())
         $('log').textContent = '';
     if (o !== 0)
-        say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${!seen.has(c) ? '안 보이는 곳' : `${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · 뺏으려면 ${cost(c)}명`}`);
+        say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · ${guarded(S, o) ? '새로 들어와서 보호받는 중' : `뺏으려면 ${cost(c)}명`}`);
 }
 const pts = new Map();
 let mode = '', from = { x: 0, y: 0 }, moved = 0, gap = 0;
@@ -851,7 +871,7 @@ cv.onpointerdown = e => {
     moved = 0;
     from = { x: e.clientX, y: e.clientY };
     mode = 'pan';
-    if (!S || menu && !mode2)
+    if (!S || pick || menu && !mode2)
         return;
     const a = armyAt(e.clientX, e.clientY), c = cellAt(e.clientX, e.clientY);
     if (mode2) {
@@ -932,6 +952,8 @@ cv.onpointerup = cv.onpointercancel = e => {
     draw = null;
     mode = '';
     dirty = true;
+    if (!tap && pick)
+        return;
     if (!tap) {
         if (m === 'draw' && d && d.length > 1 && e.type === 'pointerup') {
             ways = [];
@@ -941,10 +963,19 @@ cv.onpointerup = cv.onpointercancel = e => {
         return;
     }
     const c = cellAt(e.clientX, e.clientY);
-    if (!S) {
+    if (!S || pick) {
         if (c >= 0) {
             if (w.t[c] === 2 || !w.adj[c].length)
                 say('높은 산에서는 시작할 수 없어', 'b');
+            else if (pick) {
+                const o = S.owner[c];
+                if (o > 0 && S.players[o].kind === 'human')
+                    say(`${S.players[o].name}의 땅이야. 다른 데를 골라줘`, 'b');
+                else {
+                    pickAt = c;
+                    lobbyView();
+                }
+            }
             else if (room) {
                 busy = true;
                 ask('pick', { g: room.g, c }).then(r => { busy = false; if (r.ok)
@@ -1125,7 +1156,7 @@ $('mNew').onclick = $('eNew').onclick = () => { if (net) {
 } $('mn').close(); $('end').close(); localStorage.removeItem(KEY); title(); };
 $('mRule').onclick = $('tRule').onclick = () => $('rule').showModal();
 $('rNo').onclick = () => $('rule').close();
-document.onkeydown = e => { if (document.querySelector('dialog[open]') || !S)
+document.onkeydown = e => { if (document.querySelector('dialog[open]') || !S || pick)
     return; if (e.code === 'Space') {
     e.preventDefault();
     $('pause').click();
@@ -1145,7 +1176,7 @@ else if (/^Digit[1-4]$/.test(e.code)) {
     board();
 } };
 document.querySelectorAll('#lv button').forEach(b => b.onclick = () => { level = +b.dataset.l; document.querySelectorAll('#lv button').forEach(q => q.setAttribute('aria-pressed', String(q === b))); });
-function title() { S = null; running = false; clear(); met.clear(); pickAt = -1; coach = 0; document.body.classList.add('title'); put('pick', '지도에서 시작할 땅을 눌러줘. 안 고르면 아무 데나 잡아 줘'); $('tCont').hidden = !saved(); whole(); }
+function title() { S = null; pick = null; running = false; clear(); met.clear(); pickAt = -1; coach = 0; document.body.classList.add('title'); put('pick', '지도에서 시작할 땅을 눌러줘. 안 고르면 아무 데나 잡아 줘'); $('tCont').hidden = !saved(); whole(); }
 function whole() { cam.x = (lim.a + lim.b) / 2; cam.y = (lim.c + lim.d) / 2; cam.z = Math.min((W - (small() ? 0 : 380)) / (lim.b - lim.a + 300), H / (lim.d - lim.c + 300)); if (!small())
     cam.x -= 190 / cam.z;
 else
