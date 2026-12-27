@@ -1,4 +1,4 @@
-import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded } from './engine.js';
+import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded, owed, choose, reachAir, reachShell } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w, s, dt) { let done = false; for (const p of s.players)
     if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) {
@@ -18,6 +18,8 @@ export function think(w, s, me) {
                 busy.add(a.path[k]);
     const from = (i) => base.reduce((b, c) => dist(w, c, i) < dist(w, b, i) ? c : b, base[0]), foesNear = border(w, s, me), keep = p.limit * (foesNear.length ? .12 : .04);
     let free = p.pool - keep;
+    for (const e of owed(p))
+        choose(s, me, e, Math.floor(rand(s) * 3));
     // 1. 깊이 들어온 적 부대를 길에서 막는다
     const foe = s.armies.filter(a => a.o !== me && a.n > 15 && mine(a.path[a.i + 1] ?? -1)).sort((a, b) => b.n - a.n)[0];
     if (foe && here(foe) < w.n && p.pool > foe.n * 1.1 && !s.armies.some(a => a.o === me && a.path[a.path.length - 1] === here(foe))) {
@@ -153,13 +155,13 @@ export function think(w, s, me) {
         } return b; };
         for (const a of fields(s, me, 10))
             if (rand(s) < .2) {
-                const c = aim(a, RULES.shell[0], i => (s.bld[i] ? 20 : 0) + s.troops[i] + (s.bld[i] > 8 ? 60 : 0));
+                const c = aim(a, reachShell(s, me), i => (s.bld[i] ? 20 : 0) + s.troops[i] + (s.bld[i] > 8 ? 60 : 0));
                 if (c >= 0 && !whyFire(w, s, me, a, c))
                     fire(w, s, me, a, c);
             }
         const l = fields(s, me, 9), a = l[Math.floor(rand(s) * l.length)];
         if (a !== undefined && free >= 60 && rand(s) < .12) {
-            const c = aim(a, RULES.air[0], i => busy.has(i) || walled(s, i) ? 0 : (s.bld[i] ? 30 : 8) / (4 + hold(w, s, i)));
+            const c = aim(a, reachAir(s, me), i => busy.has(i) || walled(s, i) ? 0 : (s.bld[i] ? 30 : 8) / (4 + hold(w, s, i)));
             if (c >= 0 && hop(w, s, me, [a, c])) {
                 const n = Math.min(free * .6, Math.max(50, hold(w, s, c) * 2.2));
                 if (left(w, s, me, [a, c], n) > n * .35 && send(w, s, me, [a, c], n)) {

@@ -1,4 +1,4 @@
-import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded } from './engine.js';
+import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded, owed, choose, reachAir, reachShell } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w: World, s: State, dt: number) { let done = false; for (const p of s.players) if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) { p.think = EVERY[s.level] * (.8 + rand(s) * .4); think(w, s, p.id); done = true; } }
 /** 한 나라가 한 번 생각한다: 막기, 짓기, 빈 땅 먹기, 이웃 치기 */
@@ -6,6 +6,7 @@ export function think(w: World, s: State, me: number) {
   const p = s.players[me], mine = (i: number) => s.owner[i] === me, base = bases(s, me); if (!base.length) return;
   const busy = new Set<number>(); for (const a of s.armies) if (a.o === me) for (let k = a.i; k < a.path.length; k++) busy.add(a.path[k]);
   const from = (i: number) => base.reduce((b, c) => dist(w, c, i) < dist(w, b, i) ? c : b, base[0]), foesNear = border(w, s, me), keep = p.limit * (foesNear.length ? .12 : .04); let free = p.pool - keep;
+  for (const e of owed(p)) choose(s, me, e, Math.floor(rand(s) * 3));
   // 1. 깊이 들어온 적 부대를 길에서 막는다
   const foe = s.armies.filter(a => a.o !== me && a.n > 15 && mine(a.path[a.i + 1] ?? -1)).sort((a, b) => b.n - a.n)[0];
   if (foe && here(foe) < w.n && p.pool > foe.n * 1.1 && !s.armies.some(a => a.o === me && a.path[a.path.length - 1] === here(foe))) { const c = from(here(foe)), at = here(foe); if (c !== at) { const q = route(w, c, at, mine); if (q && q.length < 22 && send(w, s, me, q, foe.n * 1.3 + 15)) free = p.pool - keep; } }
@@ -38,8 +39,8 @@ export function think(w: World, s: State, me: number) {
   }
   // 비행기와 미사일: 닿는 적 땅 몇 곳을 살펴서, 미사일은 건물과 병력이 많은 곳에, 병력은 허술한 건물에
   if (p.era >= RULES.need[9]) { const aim = (from: number, r: number, val: (i: number) => number) => { let b = -1, t = 0; for (let k = 0; k < 120; k++) { const i = Math.floor(rand(s) * w.n); if (s.owner[i] < 0 || mine(i) || guarded(s, s.owner[i]) || w.t[i] === 2 || w.far(from, i) > r) continue; const v = val(i); if (v > t) { t = v; b = i; } } return b; };
-    for (const a of fields(s, me, 10)) if (rand(s) < .2) { const c = aim(a, RULES.shell[0], i => (s.bld[i] ? 20 : 0) + s.troops[i] + (s.bld[i] > 8 ? 60 : 0)); if (c >= 0 && !whyFire(w, s, me, a, c)) fire(w, s, me, a, c); }
-    const l = fields(s, me, 9), a = l[Math.floor(rand(s) * l.length)]; if (a !== undefined && free >= 60 && rand(s) < .12) { const c = aim(a, RULES.air[0], i => busy.has(i) || walled(s, i) ? 0 : (s.bld[i] ? 30 : 8) / (4 + hold(w, s, i))); if (c >= 0 && hop(w, s, me, [a, c])) { const n = Math.min(free * .6, Math.max(50, hold(w, s, c) * 2.2)); if (left(w, s, me, [a, c], n) > n * .35 && send(w, s, me, [a, c], n)) { free -= n; busy.add(c); } } } }
+    for (const a of fields(s, me, 10)) if (rand(s) < .2) { const c = aim(a, reachShell(s, me), i => (s.bld[i] ? 20 : 0) + s.troops[i] + (s.bld[i] > 8 ? 60 : 0)); if (c >= 0 && !whyFire(w, s, me, a, c)) fire(w, s, me, a, c); }
+    const l = fields(s, me, 9), a = l[Math.floor(rand(s) * l.length)]; if (a !== undefined && free >= 60 && rand(s) < .12) { const c = aim(a, reachAir(s, me), i => busy.has(i) || walled(s, i) ? 0 : (s.bld[i] ? 30 : 8) / (4 + hold(w, s, i))); if (c >= 0 && hop(w, s, me, [a, c])) { const n = Math.min(free * .6, Math.max(50, hold(w, s, c) * 2.2)); if (left(w, s, me, [a, c], n) > n * .35 && send(w, s, me, [a, c], n)) { free -= n; busy.add(c); } } } }
   // 배: 걸어서 먹을 빈 땅이 없거나 가끔씩, 항구에서 바다 건너 빈 땅이나 약한 해안을 친다
   if (free >= 30 && rand(s) < (p.lands > 150 && !foesNear.length ? .5 : .12)) { const l = ports(s, me), c = l[Math.floor(rand(s) * l.length)]; if (c !== undefined) { const q = cruise(w, s, me, c, busy); if (q) { let n = 14; for (const i of q) if (i < w.n && !mine(i)) n += 1 + hold(w, s, i) * 1.6; n = Math.max(n, Math.min(free * .5, p.limit * .12)); if (n <= free && left(w, s, me, q, n) > n * .3 && send(w, s, me, q, n)) { free -= n; q.forEach(i => busy.add(i)); } } } }
   // 5. 약한 이웃: 수도까지 뚫을 수 있으면 뚫고, 아니면 국경 땅을 뺏는다

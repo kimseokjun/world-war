@@ -1,7 +1,7 @@
 // 입체 지형. 게임 상태를 읽어 그리기만 하고 규칙은 모른다. 길이 단위는 km (x 동쪽, y 남쪽, h 위쪽)
 // @ts-ignore 타입 없는 라이브러리
 import * as T3 from './three.module.min.js';
-import { World, State, here, RULES } from './engine.js';
+import { World, State, here, span } from './engine.js';
 const THREE = T3 as any; THREE.ColorManagement.enabled = false;
 const FOV = 32, RAD = Math.PI / 180;
 export interface Cam { x: number; y: number; z: number }
@@ -181,7 +181,7 @@ export class View {
   /** 지은 건물을 세운다. 짓는 중이면 땅에서 솟아오른다 */
   private build(s: State | null, fog: boolean, vis: Set<number>) {
     if (!this.redo) return; this.redo = false; const w = this.w, o = new THREE.Object3D(), c = new THREE.Color(), pal = this.u.uPal.value, n = Array(12).fill(0), K = [5, 4.4, 6.2, 4.7, 4.6, 4.8, 4.8, 5.4, 4.7, 4.7, 5, 4.8];
-    if (s) s.bld.forEach((b, i) => { if (!b || s.owner[i] < 0 || fog && !vis.has(i)) return; const era = s.players[s.owner[i]].era, u = b === 3 && era >= 5 ? 7 : b === 4 && era < 4 ? 8 : b === 8 ? 9 : b > 8 ? b + 1 : b - 1, m = this.works[u], k = Math.max(.12, Math.min(1, 1 - (s.ready[i] - s.t) / RULES.time[b])), v = pal[s.owner[i]], f = b === 4 ? .22 : b === 3 ? .4 : .2, z = K[u]; o.position.set(w.x[i], this.hgt[i] - (b === 4 ? 1.6 : .5), w.y[i]); o.scale.set(z, z * k, z); o.rotation.set(0, b === 4 ? 0 : b === 8 && w.sail[i].length ? this.toSea(i) : hash(i, 3) * .7 - .35, 0); o.updateMatrix(); m.setMatrixAt(n[u], o.matrix); m.setColorAt(n[u]++, c.setRGB(1 + (v.x - 1) * f, 1 + (v.y - 1) * f, 1 + (v.z - 1) * f)); });
+    if (s) s.bld.forEach((b, i) => { if (!b || s.owner[i] < 0 || fog && !vis.has(i)) return; const era = s.players[s.owner[i]].era, u = b === 3 && era >= 5 ? 7 : b === 4 && era < 4 ? 8 : b === 8 ? 9 : b > 8 ? b + 1 : b - 1, m = this.works[u], k = Math.max(.12, Math.min(1, 1 - (s.ready[i] - s.t) / span(s, s.owner[i], b))), v = pal[s.owner[i]], f = b === 4 ? .22 : b === 3 ? .4 : .2, z = K[u]; o.position.set(w.x[i], this.hgt[i] - (b === 4 ? 1.6 : .5), w.y[i]); o.scale.set(z, z * k, z); o.rotation.set(0, b === 4 ? 0 : b === 8 && w.sail[i].length ? this.toSea(i) : hash(i, 3) * .7 - .35, 0); o.updateMatrix(); m.setMatrixAt(n[u], o.matrix); m.setColorAt(n[u]++, c.setRGB(1 + (v.x - 1) * f, 1 + (v.y - 1) * f, 1 + (v.z - 1) * f)); });
     this.works.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
   }
   draw(s: State | null, c: Cam, fog: boolean, vis: Set<number>, m: Mark, t: number) {

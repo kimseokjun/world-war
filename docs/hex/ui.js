@@ -1,4 +1,4 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact, CARDS, owed, choose, reachAir, reachShell, span as term } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
@@ -37,7 +37,7 @@ function render(now) {
     g.clearRect(0, 0, W, H);
     const r = R0() * cam.z, fog = false, path = draw ?? ways.flat();
     const tip = draw ? draw[draw.length - 1] : -1;
-    marks = { path: path && path.length > 1 ? path : [], sel: S && !pick ? sel : pickAt, near: S && hopFrom >= 0 ? circle(hopFrom, RULES.air[0]) : S && fireFrom >= 0 ? circle(fireFrom, RULES.shell[0]) : S && mode2 === 8 ? w.coast.filter(i => S.owner[i] === 0 && !S.bld[i] && i !== S.players[0].capital) : S && tip >= 0 && tip < w.n ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
+    marks = { path: path && path.length > 1 ? path : [], sel: S && !pick ? sel : pickAt, near: S && hopFrom >= 0 ? circle(hopFrom, reachAir(S, 0)) : S && fireFrom >= 0 ? circle(fireFrom, reachShell(S, 0)) : S && mode2 === 8 ? w.coast.filter(i => S.owner[i] === 0 && !S.bld[i] && i !== S.players[0].capital) : S && tip >= 0 && tip < w.n ? w.adj[tip].filter(i => !path?.includes(i)) : [] };
     view.draw(S, cam, fog, seen, marks, now / 1000);
     const on = (x, y) => x > -60 && x < W + 60 && y > -60 && y < H + 60;
     g.strokeStyle = '#fff8';
@@ -186,7 +186,7 @@ function works(r, on, now) {
         return; g.fillStyle = '#10262bcc'; g.fillRect(x - a / 2 - 1, y - 4, a + 2, 7); g.fillStyle = c; g.fillRect(x - a / 2, y - 3, a * Math.max(0, Math.min(1, k)), 5); };
     for (const i of seen)
         if (S.bld[i] && S.ready[i] > S.t)
-            bar(i, 1 - (S.ready[i] - S.t) / RULES.time[S.bld[i]], '#ffd23f');
+            bar(i, 1 - (S.ready[i] - S.t) / term(S, S.owner[i], S.bld[i]), '#ffd23f');
     for (const k in S.worn)
         if (seen.has(+k))
             bar(+k, S.worn[k] / tough(S, +k), '#ff7a5c');
@@ -508,6 +508,11 @@ function board() {
     c.style.setProperty('--k', String(up ? Math.round(100 * (1 - (p.up - S.t) / up)) : 0));
     if ($('castle').open)
         castle();
+    const due = owed(p);
+    $('card').hidden = !due.length;
+    put('cardN', `카드 ${due.length}`);
+    if ($('cards').open)
+        deck();
     const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands);
     put('rankT', `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
     put('rankL', l.filter((q, k) => k < (small() ? 6 : 9) || !q.id).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}${guarded(S, q.id) ? ', 보호 중' : ''}${pact(S, 0, q.id) ? pact(S, 0, q.id).end ? `, 동맹 ${wait(Math.max(0, pact(S, 0, q.id).end - S.t))} 뒤 끝나` : ', 동맹' : ''}</small></span><b>${q.lands}</b></li>`).join('') + (guarded(S, 0) ? `<li class="note">${wait(S.players[0].safe - S.t)} 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
@@ -525,6 +530,21 @@ function board() {
 }
 /** 성채 창: 지금 시대, 다음 시대 값, 금으로 사기 */
 const NEWS = ['막사, 벌목장, 채석장을 지을 수 있어', '농장과 성벽(나무 울타리)을 지을 수 있어', '땅에서 금이 나오고, 시장과 수비탑을 지을 수 있어', '철제 무기: 쳐들어갈 때 병력을 10% 덜 잃어. 항구를 지어서 배도 띄울 수 있어', '돌 성벽: 성벽이 2배 튼튼해져', '대포: 수비탑이 4칸까지 쏴', '철도: 내 땅에서 부대가 2배 빨라. 비행장을 지어서 병력을 하늘로 보낼 수 있어', '전차. 미사일 기지를 지어서 멀리 있는 적을 때릴 수 있어'];
+let chosen = '';
+/** 정책 카드 창: 고를 수 있는 시대는 맨 위에, 고른 것과 앞으로 나올 것은 아래에 */
+function deck() {
+    if (!S)
+        return;
+    const p = S.players[0], due = owed(p), face = (e, k) => `<b>${CARDS[e][k][0]}</b><span>${CARDS[e][k][1]}</span>`, now = due[0];
+    if (chosen && +chosen.split(':')[0] !== now)
+        chosen = '';
+    put('cardsB', (now ? `<p><b>${ERAS[now]} 카드</b>를 하나 골라줘. 한 번 정하면 못 바꿔${due.length > 1 ? `. ${due.length}번 고를 수 있어` : ''}</p><div class="hand">${CARDS[now].map((_, k) => `<button data-card="${now}:${k}" aria-pressed="${chosen === `${now}:${k}`}">${face(now, k)}</button>`).join('')}</div>` : `<p>${p.era ? '고를 카드가 없어. 다음 시대가 되면 또 골라' : '신석기 시대가 되면 첫 카드를 고를 수 있어'}</p>`)
+        + `<ul class="deck">${CARDS.map((c, e) => !e || e === now ? '' : due.includes(e) ? `<li><i>${ERAS[e]}</i><div><b>이번 것 다음에 골라</b></div></li>` : e <= p.era ? `<li class="mine"><i>${ERAS[e]}</i><div>${face(e, p.cards[e])}</div></li>` : `<li><i>${ERAS[e]}</i><div>${c.map(q => `<span><b>${q[0]}</b> ${q[1]}</span>`).join('')}</div></li>`).join('')}</ul>`);
+    const b = $('kGo');
+    b.hidden = !now;
+    b.disabled = !chosen;
+    lab(b, chosen ? `${CARDS[now][+chosen.split(':')[1]][0]}, 이걸로 정하기` : '카드를 골라줘');
+}
 function castle() {
     if (!S)
         return;
@@ -832,8 +852,8 @@ function aim(c) {
     if (fireFrom >= 0) {
         if (c === fireFrom)
             return;
-        if (w.t[c] === 2 || w.far(fireFrom, c) > RULES.shell[0])
-            say(`${RULES.shell[0]}칸 안의 땅만 쏠 수 있어`, 'b');
+        if (w.t[c] === 2 || w.far(fireFrom, c) > reachShell(S, 0))
+            say(`${reachShell(S, 0)}칸 안의 땅만 쏠 수 있어`, 'b');
         else
             ways = [[fireFrom, c]];
         return;
@@ -855,7 +875,7 @@ function aim(c) {
     if (a && here(a) === c)
         return;
     if (hopFrom >= 0 && !hop(w, S, 0, [hopFrom, c])) {
-        say(`${RULES.air[0]}칸 안에만 내릴 수 있어`, 'b');
+        say(`${reachAir(S, 0)}칸 안에만 내릴 수 있어`, 'b');
         return;
     }
     const l = hopFrom >= 0 ? [hopFrom, c] : a ? fast(here(a), c) : reach(c);
@@ -1102,6 +1122,22 @@ $('strip').onclick = e => { const t = e.target.closest('[data-t]')?.dataset.t; i
 } };
 $('cit').onclick = $('toCit').onclick = () => { castle(); $('castle').showModal(); };
 $('cNo').onclick = () => $('castle').close();
+$('card').onclick = $('cCard').onclick = () => { $('castle').close(); chosen = ''; deck(); $('cards').showModal(); };
+$('kNo').onclick = () => $('cards').close();
+$('cardsB').onclick = e => { const d = e.target.closest('[data-card]')?.dataset.card; if (d) {
+    chosen = d;
+    deck();
+} };
+$('kGo').onclick = () => { if (!S || !chosen)
+    return; const [e, k] = chosen.split(':').map(Number), nm = CARDS[e][k]; chosen = ''; if (net)
+    order({ k: 'card', b: e, n: k }).then(() => { if (S?.players[0].cards?.[e] === k)
+        say(`${nm[0]}: ${nm[1]}`, 'g'); });
+else {
+    const q = choose(S, 0, e, k);
+    say(q || `${nm[0]}: ${nm[1]}`, q ? 'b' : 'g');
+    tally(w, S);
+} if (owed(S.players[0]).length <= (net ? 1 : 0))
+    $('cards').close(); dirty = true; board(); };
 $('cUp').onclick = () => { if (!S)
     return; if (net)
     order({ k: 'era' });
