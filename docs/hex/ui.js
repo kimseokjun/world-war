@@ -506,7 +506,7 @@ function castle() {
     }
 }
 /** 게임 시간 1초에 n씩 느는 것을 실제 시간으로. 혼자 할 때는 초, 하루 판은 분, 1~2주 판은 시간 단위 */
-function speed(n) { const [k, u] = !net ? [1, '초'] : net.speed < 100 ? [60, '분'] : [3600, '시간'], v = n * k / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v.toFixed(1)}/${u}`; }
+function speed(n) { const [k, u] = !net ? [1, '초'] : [3600, '시간'], v = n * k / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v.toFixed(1)}/${u}`; }
 const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와', '바다 건너로 배를 보내는 곳이야. 밝은 칸에 지을 수 있어. 항구끼리는 이어진 땅으로 쳐'];
 const cost2 = (c) => c.map((n, k) => n ? `${GOODS[k]} ${num(n)}` : '').filter(q => q).join(', ');
 function dockView() {

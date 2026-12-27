@@ -4,10 +4,10 @@ import { DT, HUMANS, open, spot, run, act, peek, leave, adopt, pack } from './on
 class No extends Error {
 }
 const no = (t) => { throw new No(t); }, hexes = (b) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''), hash = async (t) => hexes(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
-const DAY = 864e5, H = 36e5, SPEED = 150, MOST = 5;
+const DAY = 864e5, H = 36e5, SPEED = 75, MOST = 5;
 export const TICKS = 600;
-/** 서버 일정. FIRST는 첫 서버가 열린 토요일 저녁 8시(한국 시각), 두 주마다 하나씩 열리고 끝나는 날은 두 시간 일찍 닫는다 */
-export const FIRST = Date.UTC(2026, 11, 26, 11), EVERY = 14 * DAY, opens = (r) => FIRST + r * EVERY, closes = (r) => opens(r + 1) - 2 * H;
+/** 서버 일정. FIRST는 첫 서버가 열린 토요일 저녁 8시(한국 시각), 매주 하나씩 열리고 끝나는 날은 두 시간 일찍 닫는다 */
+export const FIRST = Date.UTC(2026, 11, 26, 11), EVERY = 7 * DAY, opens = (r) => FIRST + r * EVERY, closes = (r) => opens(r + 1) - 2 * H;
 const wake = (t) => { const s = JSON.parse(t); mend(s); return s; };
 /** 실제 시각 now까지 게임을 돌린다. 닫는 시각이 되면 땅이 제일 많은 나라가 이긴다. 돌린 데까지의 시각을 돌려준다 */
 export function advance(w, row, s, now) {
