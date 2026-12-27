@@ -455,6 +455,9 @@ else if (room && !busy && document.body.classList.contains('net') && performance
 const ico = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`, lab = (b, t) => { const q = b.querySelector('span'); if (q.textContent !== t)
     q.textContent = t; }, brief = (n) => n < 10000 ? num(n) : `${(Math.floor(n / 1000) / 10).toFixed(n < 1e6 ? 1 : 0).replace('.0', '')}만`;
 const per = (n) => speed(n).replace(/\+(.+)\/(.+)/, '1$2에 $1씩');
+/** 길 끝까지 남은 게임 시간(싸우는 시간은 빼고) */
+const eta = (a) => { let t = 0; for (let k = a.i + 1; k < a.path.length; k++)
+    t += leg(w, S, a.o, a.path[k - 1], a.path[k]) * (k === a.i + 1 ? 1 - a.p : 1); return t; };
 function board() {
     if (!S)
         return;
@@ -474,7 +477,7 @@ function board() {
     put('rankT', `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
     put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 6 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
     const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
-    put('mineL', (ar.map(a => `<button data-m="${a.id}" aria-pressed="${selArmy === a.id}">${ico('flag')}<span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '머무는 중' : '가는 중'}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}">${ico('tower')}<span>${w.place(i)} 수비탑</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}" aria-label="예약 취소">${ico('clock')}<span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
+    put('mineL', (ar.map(a => `<button data-m="${a.id}" aria-pressed="${selArmy === a.id}">${ico('flag')}<span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? `돌아오는 중, ${wait(eta(a))} 남음` : idle(a) ? '머무는 중' : `${wait(eta(a))} 뒤 도착`}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}">${ico('tower')}<span>${w.place(i)} 수비탑</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}" aria-label="예약 취소">${ico('clock')}<span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
     put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));
     $('near').hidden = !net?.view.near.length;
     put('mineN', ar.length ? `부대 ${ar.length}` : '부대');
