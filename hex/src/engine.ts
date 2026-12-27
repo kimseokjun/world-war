@@ -67,7 +67,7 @@ export interface Army { id: number; o: number; n: number; path: number[]; i: num
 export interface Shell { id: number; o: number; from: number; to: number; t0: number; t1: number; done?: boolean }
 export interface Lent { n: number; own: number; pool: number; from: number; help: number }
 export interface Ev { t: number; type: 'hit' | 'lost' | 'cap' | 'dead' | 'win' | 'fall' | 'break' | 'era' | 'boom'; by: number; vs: number; at: number }
-export interface State { t: number; seed: number; owner: number[]; troops: number[]; cut: boolean[]; players: Player[]; armies: Army[]; next: number; winner: number; level: number; ev: Ev[]; dirty: boolean;
+export interface State { t: number; seed: number; owner: number[]; troops: number[]; cut: boolean[]; players: Player[]; armies: Army[]; next: number; winner: number; level: number; /** 온라인 서버. 혼자 남아도 안 끝난다(언제든 새로 들어올 수 있어서) */ live?: boolean; ev: Ev[]; dirty: boolean;
   /** 칸마다 건물 번호(0 없음, 1 막사, 2 농장, 3 수비탑, 4 성벽, 5 시장, 6 벌목장, 7 채석장, 8 항구, 9 비행장, 10 미사일 기지)와 다 지어지는 시각 */ bld: number[]; ready: number[];
   /** 금이 간 성벽의 남은 튼튼함 */ worn: Record<number, number>;
   /** 공격받는 칸에 나라와 탑에서 보낸 병력 */ lent: Record<number, Lent>;
@@ -219,7 +219,7 @@ export function tally(w: World, s: State) {
     if (!p.lands && !s.armies.some(a => a.o === p.id)) { p.alive = false; s.ev.push({ t: s.t, type: 'dead', by: -1, vs: p.id, at: -1 }); }
     if (p.lands >= goalNow(w, s.t) && s.winner < 0) { s.winner = p.id; s.ev.push({ t: s.t, type: 'win', by: p.id, vs: -1, at: p.capital }); }
   }
-  const live = s.players.filter(p => p.alive); if (live.length === 1 && s.winner < 0) { s.winner = live[0].id; s.ev.push({ t: s.t, type: 'win', by: live[0].id, vs: -1, at: live[0].capital }); }
+  const live = s.players.filter(p => p.alive); if (live.length === 1 && s.winner < 0 && !s.live) { s.winner = live[0].id; s.ev.push({ t: s.t, type: 'win', by: live[0].id, vs: -1, at: live[0].capital }); }
 }
 function take(w: World, s: State, c: number, o: number) {
   const was = s.owner[c]; s.owner[c] = o; s.troops[c] = 0; s.dirty = true; if (was < 0) return; const v = s.players[was]; delete s.lent[c]; delete s.worn[c];

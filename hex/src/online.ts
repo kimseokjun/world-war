@@ -1,13 +1,12 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
 import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute, build, raze, empty, why, starts, passable, tally, here, split, soon, raiseEra, whyEra, trade, full, ERAS, stride, hop, fire, whyFire } from './engine.js';
-import { runAI } from './ai.js';
 export interface News { t: number; k: string; by: number; at: number; n: number; b?: number }
 export interface Order { id: number; k: 'build' | 'send'; c: number; b: number; path?: number[]; q?: number; at?: number }
 export interface Online extends State { /** 스스로 나간 사람(다시 못 들어온다) */ gone?: number[]; news: Record<number, News[]>; orders: Record<number, Order[]>; met: Record<number, number[]>; oid: number }
-export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
+export const DT = .1, HUMANS = 10, QUEUE = 20;
 const flies = (w: World, s: State, o: number, p: unknown): p is number[] => Array.isArray(p) && p.length === 2 && p.every(c => cell(w, c)) && hop(w, s, o, p);
 export type Cmd = { k: string; c?: number; b?: number; id?: number; n?: number; q?: number; wait?: number; path?: number[]; list?: Cmd[] };
-export function open(w: World, seats: { c: number; name: string }[], seed: number, level: number): Online { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length) as Online; s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
+export function open(w: World, seats: { c: number; name: string }[], seed: number, level: number): Online { const s = newGame(w, seats, '', seed, level, 0) as Online; s.live = true; s.winner = -1; s.ev = []; s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
 /** 시작 칸으로 쓸 수 있나. others는 다른 사람이 고른 칸 */
 export function spot(w: World, c: unknown, others: number[]): string { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4) return '거기서는 시작할 수 없어'; return others.some(o => Math.hypot(w.x[o] - w.x[c], w.y[o] - w.y[c]) < 400) ? '다른 사람과 너무 가까워. 8칸 넘게 떨어져야 해' : ''; }
 const cell = (w: World, c: unknown): c is number => Number.isInteger(c) && (c as number) >= 0 && (c as number) < w.n;
@@ -18,7 +17,7 @@ function tell(s: Online, o: number, k: string, by: number, at: number, b?: numbe
 /** 상태를 n걸음(한 걸음 DT초) 앞으로 */
 export function run(w: World, s: Online, n: number) {
   for (let i = 0; i < n && s.winner < 0; i++) {
-    s.ev = []; step(w, s, DT); runAI(w, s, DT); orders(w, s);
+    s.ev = []; step(w, s, DT); orders(w, s);
     for (const e of s.ev) { if (e.type === 'hit') tell(s, e.vs, 'hit', e.by, e.at); else if (e.type === 'lost') { tell(s, e.vs, 'lost', e.by, e.at); tell(s, e.by, 'gain', e.vs, e.at); } else if (e.type === 'break') { tell(s, e.vs, 'crack', e.by, e.at); tell(s, e.by, 'break', e.vs, e.at); } else if (e.type === 'fall') { tell(s, e.vs, 'fall', e.by, e.at); tell(s, e.by, 'took', e.vs, e.at); } else if (e.type === 'era') { tell(s, e.by, 'era', -1, -1, s.players[e.by].era); for (const p of s.players) if (p.id !== e.by && s.met[p.id]?.includes(e.by)) tell(s, p.id, 'rise', e.by, -1, s.players[e.by].era); } else if (e.type === 'boom') { if (e.vs >= 0 && e.vs !== e.by) tell(s, e.vs, 'boom', e.by, e.at); tell(s, e.by, 'bang', e.vs, e.at); } else if (e.type === 'cap') tell(s, e.by, 'cap', -1, e.at); else if (e.type === 'dead') for (const p of s.players) tell(s, p.id, 'dead', e.vs, -1); else if (e.type === 'win') for (const p of s.players) tell(s, p.id, 'win', e.by, -1); }
   }
 }
@@ -48,11 +47,11 @@ export function act(w: World, s: Online, o: number, m: Cmd): string {
   if (m.k === 'empty') return cell(w, m.c) && empty(s, o, m.c) ? (tally(w, s), '') : '싸우는 중에는 못 빼';
   void p; return '모르는 명령이야';
 }
-/** 거기서 새로 시작할 수 없으면 까닭을 돌려준다. 사람이 하는 나라의 땅과 그 성채 둘레, AI의 성채는 안 된다 */
-export function whySpawn(w: World, s: Online, c: unknown): string { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4) return '거기서는 시작할 수 없어'; const o = s.owner[c]; if (o >= 0 && s.players[o].kind === 'human') return `${s.players[o].name}의 땅이야. 다른 데를 골라줘`; if (o >= 0 && s.players[o].capital === c) return 'AI 나라의 성채가 있는 칸이야'; if (s.players.some(p => p.alive && p.kind === 'human' && p.capital >= 0 && w.far(p.capital, c) < RULES.far)) return '다른 사람 성채와 너무 가까워. 8칸 넘게 떨어져야 해'; return ''; }
-/** 고른 칸 하나에 새 나라를 세운다. 처음 시작하는 사람과 똑같이 한 칸, 처음 병력과 자원, 구석기다. 멸망한 AI의 번호를 다시 쓰고, 없으면 나라를 하나 늘린다. 나라 번호를 돌려준다 */
+/** 거기서 새로 시작할 수 없으면 까닭을 돌려준다. 남의 땅과 남의 성채 둘레는 안 된다 */
+export function whySpawn(w: World, s: Online, c: unknown): string { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4) return '거기서는 시작할 수 없어'; const o = s.owner[c]; if (o >= 0) return `${s.players[o].name}의 땅이야. 다른 데를 골라줘`; if (s.players.some(p => p.alive && p.capital >= 0 && w.far(p.capital, c) < RULES.far)) return '다른 사람 성채와 너무 가까워. 8칸 넘게 떨어져야 해'; return ''; }
+/** 고른 칸 하나에 새 나라를 세운다. 처음 시작하는 사람과 똑같이 한 칸, 처음 병력과 자원, 구석기다. 나라를 하나 늘리고, 꽉 찼으면 나간 사람의 번호를 다시 쓴다. 나라 번호를 돌려준다 */
 export function spawn(w: World, s: Online, c: number, name: string): number {
-  if (s.winner >= 0 || whySpawn(w, s, c)) return -1; const dead = s.players.find(p => p.kind === 'ai' && !p.alive), o = dead?.id ?? s.players.length; if (o >= RULES.seats) return -1; const v = s.owner[c];
+  if (s.winner >= 0 || whySpawn(w, s, c)) return -1; const dead = s.players.find(p => p.kind === 'ai' && !p.alive), o = s.players.length < RULES.seats ? s.players.length : dead?.id ?? RULES.seats; if (o >= RULES.seats) return -1; const v = s.owner[c];
   s.players[o] = { id: o, name, kind: 'human', alive: true, capital: c, pool: RULES.start, stop: 0, main: 0, each: 0, has: Array(RULES.need.length).fill(0), res: [...RULES.stock], inc: [0, 0, 0], era: 0, up: 0, horse: 0, crop: 0, lands: 1, linked: 1, total: RULES.start, limit: 0, rate: 0, think: 0, safe: s.t + RULES.safe }; s.news[o] = []; s.orders[o] = []; s.met[o] = [];
   if (v >= 0) s.players[v].pool += s.troops[c]; s.owner[c] = o; s.troops[c] = 0; s.bld[c] = 0; s.ready[c] = 0; delete s.worn[c]; delete s.lent[c]; delete s.cool[c];
   for (const a of s.armies) if (a.o === o) a.n = 0; else if (!a.air && here(a) === c) { s.players[a.o].pool += a.n; a.n = 0; } s.armies = s.armies.filter(a => a.n >= 1); s.miss = s.miss.filter(m => m.o !== o); s.dirty = true; tally(w, s); return o;
@@ -77,7 +76,10 @@ export function unpack(w: World, v: Peek): State {
   for (let i = 0; i < w.n; i++) { const c = v.own.charCodeAt(i); if (c === 46) s.troops[i] = parseInt(v.wild[i], 36) || 0; else { s.cut[i] = c < 97; s.owner[i] = c < 97 ? c - 65 : c - 97; } }
   for (const [i, n] of v.mil) s.troops[i] = n; for (const [i, h] of v.worn) s.worn[i] = h; for (const [i, b, r] of v.blds) { s.bld[i] = b; s.ready[i] = r; if (r <= v.t && s.owner[i] >= 0) { if (b === 3) s.towers.push(i); else if (!s.cut[i]) { if (b === 1) s.camps.push(i); if (b === 8) s.ports.push(i); if (b > 8) s.fields.push(i); } } } return s;
 }
-/** 떠난 사람의 나라는 AI가 맡는다 */
-export function leave(s: Online, o: number) { s.players[o].kind = 'ai'; delete s.orders[o]; delete s.news[o]; }
+/** 떠난 사람의 나라는 사라지고, 땅은 주인 없는 땅으로 돌아간다 */
+export function leave(w: World, s: Online, o: number) {
+  const p = s.players[o]; for (let i = 0; i < w.n; i++) if (s.owner[i] === o) { s.owner[i] = -1; s.bld[i] = 0; s.ready[i] = 0; s.troops[i] = Math.round((RULES.wild[0] + RULES.wild[1]) / 2 * (w.t[i] === 4 ? RULES.dry : RULES.guard[w.t[i]]) * (w.city[i] ? 2 : 1)); delete s.worn[i]; delete s.lent[i]; delete s.cool[i]; }
+  s.armies = s.armies.filter(a => a.o !== o); s.miss = s.miss.filter(m => m.o !== o); p.kind = 'ai'; p.alive = false; p.capital = -1; p.pool = 0; p.lands = 0; p.up = 0; delete s.orders[o]; delete s.news[o]; s.dirty = true; tally(w, s);
+}
 /** 저장할 때 소수점을 줄여 크기를 아낀다 */
 export const pack = (s: Online) => JSON.stringify(s, (_, v) => typeof v === 'number' ? f3(v) : v);

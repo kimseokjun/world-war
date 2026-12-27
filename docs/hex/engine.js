@@ -632,7 +632,7 @@ export function tally(w, s) {
         }
     }
     const live = s.players.filter(p => p.alive);
-    if (live.length === 1 && s.winner < 0) {
+    if (live.length === 1 && s.winner < 0 && !s.live) {
         s.winner = live[0].id;
         s.ev.push({ t: s.t, type: 'win', by: live[0].id, vs: -1, at: live[0].capital });
     }

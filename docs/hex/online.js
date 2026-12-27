@@ -1,9 +1,8 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
 import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, starts, passable, tally, here, split, soon, raiseEra, whyEra, trade, full, ERAS, stride, hop, fire, whyFire } from './engine.js';
-import { runAI } from './ai.js';
-export const DT = .1, NATIONS = 12, HUMANS = 10, QUEUE = 20;
+export const DT = .1, HUMANS = 10, QUEUE = 20;
 const flies = (w, s, o, p) => Array.isArray(p) && p.length === 2 && p.every(c => cell(w, c)) && hop(w, s, o, p);
-export function open(w, seats, seed, level) { const s = newGame(w, seats, '', seed, level, NATIONS - seats.length); s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
+export function open(w, seats, seed, level) { const s = newGame(w, seats, '', seed, level, 0); s.live = true; s.winner = -1; s.ev = []; s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
 /** 시작 칸으로 쓸 수 있나. others는 다른 사람이 고른 칸 */
 export function spot(w, c, others) { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4)
     return '거기서는 시작할 수 없어'; return others.some(o => Math.hypot(w.x[o] - w.x[c], w.y[o] - w.y[c]) < 400) ? '다른 사람과 너무 가까워. 8칸 넘게 떨어져야 해' : ''; }
@@ -27,7 +26,6 @@ export function run(w, s, n) {
     for (let i = 0; i < n && s.winner < 0; i++) {
         s.ev = [];
         step(w, s, DT);
-        runAI(w, s, DT);
         orders(w, s);
         for (const e of s.ev) {
             if (e.type === 'hit')
@@ -207,17 +205,16 @@ export function act(w, s, o, m) {
     void p;
     return '모르는 명령이야';
 }
-/** 거기서 새로 시작할 수 없으면 까닭을 돌려준다. 사람이 하는 나라의 땅과 그 성채 둘레, AI의 성채는 안 된다 */
+/** 거기서 새로 시작할 수 없으면 까닭을 돌려준다. 남의 땅과 남의 성채 둘레는 안 된다 */
 export function whySpawn(w, s, c) { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4)
-    return '거기서는 시작할 수 없어'; const o = s.owner[c]; if (o >= 0 && s.players[o].kind === 'human')
-    return `${s.players[o].name}의 땅이야. 다른 데를 골라줘`; if (o >= 0 && s.players[o].capital === c)
-    return 'AI 나라의 성채가 있는 칸이야'; if (s.players.some(p => p.alive && p.kind === 'human' && p.capital >= 0 && w.far(p.capital, c) < RULES.far))
+    return '거기서는 시작할 수 없어'; const o = s.owner[c]; if (o >= 0)
+    return `${s.players[o].name}의 땅이야. 다른 데를 골라줘`; if (s.players.some(p => p.alive && p.capital >= 0 && w.far(p.capital, c) < RULES.far))
     return '다른 사람 성채와 너무 가까워. 8칸 넘게 떨어져야 해'; return ''; }
-/** 고른 칸 하나에 새 나라를 세운다. 처음 시작하는 사람과 똑같이 한 칸, 처음 병력과 자원, 구석기다. 멸망한 AI의 번호를 다시 쓰고, 없으면 나라를 하나 늘린다. 나라 번호를 돌려준다 */
+/** 고른 칸 하나에 새 나라를 세운다. 처음 시작하는 사람과 똑같이 한 칸, 처음 병력과 자원, 구석기다. 나라를 하나 늘리고, 꽉 찼으면 나간 사람의 번호를 다시 쓴다. 나라 번호를 돌려준다 */
 export function spawn(w, s, c, name) {
     if (s.winner >= 0 || whySpawn(w, s, c))
         return -1;
-    const dead = s.players.find(p => p.kind === 'ai' && !p.alive), o = dead?.id ?? s.players.length;
+    const dead = s.players.find(p => p.kind === 'ai' && !p.alive), o = s.players.length < RULES.seats ? s.players.length : dead?.id ?? RULES.seats;
     if (o >= RULES.seats)
         return -1;
     const v = s.owner[c];
@@ -324,7 +321,31 @@ export function unpack(w, v) {
     }
     return s;
 }
-/** 떠난 사람의 나라는 AI가 맡는다 */
-export function leave(s, o) { s.players[o].kind = 'ai'; delete s.orders[o]; delete s.news[o]; }
+/** 떠난 사람의 나라는 사라지고, 땅은 주인 없는 땅으로 돌아간다 */
+export function leave(w, s, o) {
+    const p = s.players[o];
+    for (let i = 0; i < w.n; i++)
+        if (s.owner[i] === o) {
+            s.owner[i] = -1;
+            s.bld[i] = 0;
+            s.ready[i] = 0;
+            s.troops[i] = Math.round((RULES.wild[0] + RULES.wild[1]) / 2 * (w.t[i] === 4 ? RULES.dry : RULES.guard[w.t[i]]) * (w.city[i] ? 2 : 1));
+            delete s.worn[i];
+            delete s.lent[i];
+            delete s.cool[i];
+        }
+    s.armies = s.armies.filter(a => a.o !== o);
+    s.miss = s.miss.filter(m => m.o !== o);
+    p.kind = 'ai';
+    p.alive = false;
+    p.capital = -1;
+    p.pool = 0;
+    p.lands = 0;
+    p.up = 0;
+    delete s.orders[o];
+    delete s.news[o];
+    s.dirty = true;
+    tally(w, s);
+}
 /** 저장할 때 소수점을 줄여 크기를 아낀다 */
 export const pack = (s) => JSON.stringify(s, (_, v) => typeof v === 'number' ? f3(v) : v);

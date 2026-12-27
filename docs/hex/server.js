@@ -15,8 +15,8 @@ export function advance(w, row, s, now) {
     const to = at + n * one;
     if (now >= end && end - to < one && s.winner < 0) {
         tally(w, s);
-        s.winner = s.players.filter(p => p.alive).sort((a, b) => b.lands - a.lands || b.total - a.total)[0].id;
-    }
+        s.winner = s.players.filter(p => p.alive).sort((a, b) => b.lands - a.lands || b.total - a.total)[0]?.id ?? 99;
+    } // 99: 아무도 없이 끝남
     return to;
 }
 /** 서버는 만든 사람이 표에 넣을 때만 생긴다. 여는 시각이 된 서버를 시작하고, 자리가 다 찼으면 같은 때 끝나는 서버를 하나 더 만든다 */
@@ -185,7 +185,7 @@ async function serve(db, w, r, now) {
         if (r.a === 'quit') {
             if (s.players[seat.p].alive)
                 (s.gone ??= []).push(Number(me.id));
-            leave(s, seat.p);
+            leave(w, s, seat.p);
             await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]);
             await save(q, gid, s, at);
             return {};

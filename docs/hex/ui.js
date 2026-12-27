@@ -367,8 +367,7 @@ async function lobbyView(r) {
         return;
     }
     if (pick) {
-        const o = pickAt >= 0 ? S.owner[pickAt] : -1;
-        put('netB', `<p class="big">${nick(pick.open, pick.no)}</p><p>${pickAt < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 빈 땅이나 AI 나라 땅이면 어디든 돼' : `<b>${w.place(pickAt)}</b> · ${SHAPE[w.t[pickAt]]}${o > 0 ? ` · ${esc(S.players[o].name)} 땅` : ''}`}</p><p class="note">고른 땅 한 칸에서 시작해. <b>${left(RULES.safe * pick.speed * 1000)}</b> 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</p><button class="bar go wide" data-a="spawn"${pickAt < 0 ? ' disabled' : ''}><span>여기서 시작하기</span></button><button class="bar wide" data-a="again"><span>서버 목록</span></button>`);
+        put('netB', `<p class="big">${nick(pick.open, pick.no)}</p><p>${pickAt < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 빈 땅이면 어디든 돼' : `<b>${w.place(pickAt)}</b> · ${SHAPE[w.t[pickAt]]}`}</p><p class="note">고른 땅 한 칸에서 시작해. <b>${left(RULES.safe * pick.speed * 1000)}</b> 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</p><button class="bar go wide" data-a="spawn"${pickAt < 0 ? ' disabled' : ''}><span>여기서 시작하기</span></button><button class="bar wide" data-a="again"><span>서버 목록</span></button>`);
         return;
     }
     if (r?.people && !r.on)
@@ -377,7 +376,7 @@ async function lobbyView(r) {
         const p = room.people, me = p.find(x => x.me);
         pickAt = me.c;
         dirty = true;
-        put('netB', `<p class="big">${nick(room.open, room.no)}</p><p><b>${room.left > 0 ? `${left(room.left)} 뒤 열려` : '여는 중이야'}</b></p><p class="note">신청한 사람 ${p.length}명. 빈자리는 AI가 채워서 12나라로 시작해</p><ul class="who">${p.map(x => `<li><b>${esc(x.name)}</b><span>${x.c >= 0 ? w.place(x.c) : '시작 땅 고르는 중'}</span></li>`).join('')}</ul><p>${me.c < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 안 고르면 아무 데나 잡아 줘' : '다른 땅을 누르면 바꿀 수 있어. 이 창은 닫아도 돼'}</p><div class="row"><button class="bar" data-a="again"><span>서버 목록</span></button><button class="bar" data-a="quit"><span>신청 취소</span></button></div>`);
+        put('netB', `<p class="big">${nick(room.open, room.no)}</p><p><b>${room.left > 0 ? `${left(room.left)} 뒤 열려` : '여는 중이야'}</b></p><p class="note">신청한 사람 ${p.length}명. 열린 뒤에도 들어올 수 있어</p><ul class="who">${p.map(x => `<li><b>${esc(x.name)}</b><span>${x.c >= 0 ? w.place(x.c) : '시작 땅 고르는 중'}</span></li>`).join('')}</ul><p>${me.c < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 안 고르면 아무 데나 잡아 줘' : '다른 땅을 누르면 바꿀 수 있어. 이 창은 닫아도 돼'}</p><div class="row"><button class="bar" data-a="again"><span>서버 목록</span></button><button class="bar" data-a="quit"><span>신청 취소</span></button></div>`);
         return;
     }
     const l = await ask('list');
@@ -721,7 +720,7 @@ function events() {
 const span = () => net ? wait(S.t) : clock(S.t);
 function over() { if (!running)
     return; running = false; if (!net)
-    localStorage.removeItem(KEY); const p = S.players[0], win = S.winner === 0; put('endT', win ? '승리!' : p.alive ? '패배' : '멸망'); const q = S.players[Math.max(0, S.winner)], end = !!net?.till && q.lands < goalNow(w, S.t); put('endB', S.winner >= 0 && end ? `서버가 끝날 때 ${win ? '내' : `${esc(q.name)}의`} 땅이 ${num(q.lands)}칸으로 제일 많았어.` : win ? `${span()} 만에 땅 ${p.lands}칸을 차지했어.` : S.winner > 0 ? `${esc(q.name)}이 땅 ${q.lands}칸을 차지했어.` : `${span()} 동안 버텼어.`); lab($('eNew'), net ? '서버 목록으로' : '새 판'); $('end').showModal(); }
+    localStorage.removeItem(KEY); const p = S.players[0], win = S.winner === 0; put('endT', win ? '승리!' : p.alive ? '패배' : '멸망'); const q = S.players[S.winner] ?? p, end = !!net?.till && q.lands < goalNow(w, S.t); put('endB', S.players[S.winner] && end ? `서버가 끝날 때 ${win ? '내' : `${esc(q.name)}의`} 땅이 ${num(q.lands)}칸으로 제일 많았어.` : win ? `${span()} 만에 땅 ${p.lands}칸을 차지했어.` : S.winner > 0 ? `${esc(q.name)}이 땅 ${q.lands}칸을 차지했어.` : `${span()} 동안 버텼어.`); lab($('eNew'), net ? '서버 목록으로' : '새 판'); $('end').showModal(); }
 /* ---------- 조작 ---------- */
 function cellAt(px, py) { let k = view.cellOf(...view.land(px, py)); if (k < 0)
     return -1; let i = view.at[k]; if (i >= 0 && view.hgt[i] > 3) {
@@ -969,7 +968,7 @@ cv.onpointerup = cv.onpointercancel = e => {
                 say('높은 산에서는 시작할 수 없어', 'b');
             else if (pick) {
                 const o = S.owner[c];
-                if (o > 0 && S.players[o].kind === 'human')
+                if (o > 0)
                     say(`${S.players[o].name}의 땅이야. 다른 데를 골라줘`, 'b');
                 else {
                     pickAt = c;
@@ -1141,7 +1140,7 @@ $('menu').onclick = () => { if (!net)
     running = false; board(); put('mCode', net?.till ? `${nick(net.open, net.no)}. ${when(net.till)}에 끝나` : ''); $('mBell').hidden = !net || !('Notification' in window) || Notification.permission !== 'default'; $('mQuit').hidden = !net; lab($('mNew'), net ? '서버 목록으로' : '그만두고 새로 하기'); $('mn').showModal(); };
 $('mGo').onclick = () => { $('mn').close(); running = true; board(); };
 $('mBell').onclick = async () => { const p = await Notification.requestPermission(); $('mBell').hidden = true; say(p === 'granted' ? '이 창이 떠 있는 동안 공격받으면 알려줄게' : '알림이 꺼져 있어'); };
-$('mQuit').onclick = async () => { if (!net || !confirm('정말 이 서버에서 나갈까? 내 나라는 AI가 맡고, 이 서버에는 다시 못 들어와.'))
+$('mQuit').onclick = async () => { if (!net || !confirm('정말 이 서버에서 나갈까? 내 나라는 사라지고 땅은 빈 땅이 돼. 이 서버에는 다시 못 들어와.'))
     return; const r = await ask('quit', { g: net.g }); $('mn').close(); if (r.ok)
     out();
 else

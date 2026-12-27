@@ -12,7 +12,7 @@ const wake = (t: string): Online => { const s: Online = JSON.parse(t); mend(s); 
 /** 실제 시각 now까지 게임을 돌린다. 닫는 시각이 되면 땅이 제일 많은 나라가 이긴다. 돌린 데까지의 시각을 돌려준다 */
 export function advance(w: World, row: { at_ms: number | string; speed: number; closes_ms?: number | string | null }, s: Online, now: number): number {
   const one = DT * row.speed * 1000, at = Number(row.at_ms), end = row.closes_ms ? Number(row.closes_ms) : Infinity, n = Math.max(0, Math.min(TICKS, Math.floor((Math.min(now, end) - at) / one))); if (n) run(w, s, n); const to = at + n * one;
-  if (now >= end && end - to < one && s.winner < 0) { tally(w, s); s.winner = s.players.filter(p => p.alive).sort((a, b) => b.lands - a.lands || b.total - a.total)[0].id; }
+  if (now >= end && end - to < one && s.winner < 0) { tally(w, s); s.winner = s.players.filter(p => p.alive).sort((a, b) => b.lands - a.lands || b.total - a.total)[0]?.id ?? 99; } // 99: 아무도 없이 끝남
   return to;
 }
 /** 서버는 만든 사람이 표에 넣을 때만 생긴다. 여는 시각이 된 서버를 시작하고, 자리가 다 찼으면 같은 때 끝나는 서버를 하나 더 만든다 */
@@ -62,7 +62,7 @@ async function serve(db: Db, w: World, r: Req, now: number): Promise<object> {
       return lobby(q, gid, me.id, now);
     }
     const s = wake(g.state), was = Number(g.at_ms), at = g.status === 'on' ? advance(w, g, s, now) : was; let why = '';
-    if (r.a === 'quit') { if (s.players[seat.p].alive) (s.gone ??= []).push(Number(me.id)); leave(s, seat.p); await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]); await save(q, gid, s, at); return {}; }
+    if (r.a === 'quit') { if (s.players[seat.p].alive) (s.gone ??= []).push(Number(me.id)); leave(w, s, seat.p); await q('delete from hex.seats where g = $1 and u = $2', [gid, me.id]); await save(q, gid, s, at); return {}; }
     if (r.a === 'do') { why = act(w, s, seat.p, r.cmd ?? { k: '' }); tally(w, s); } else if (r.a !== 'view') no('모르는 요청이야');
     const view = peek(w, s, seat.p), seen = Number(seat.seen_ms); if (at !== was || r.a === 'do' || g.status === 'on' && s.winner >= 0) await save(q, gid, s, at); await q('update hex.seats set seen_ms = $3 where g = $1 and u = $2', [gid, me.id, now]);
     return { g: gid, on: true, no: g.no, open: Number(g.opens_ms ?? 0), till: Number(g.closes_ms ?? 0), speed: g.speed, now, at, seen: s.t - (at - seen) / 1000 / g.speed, why, view };
