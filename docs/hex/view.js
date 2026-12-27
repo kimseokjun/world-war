@@ -92,6 +92,8 @@ export class View {
     v = new THREE.Vector3();
     ray = new THREE.Vector3();
     D;
+    /** 지도를 바꿀 때 그림 자리를 비운다 */
+    kill() { this.r.dispose(); this.r.forceContextLoss(); }
     constructor(cv, w, pal) {
         this.w = w;
         this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: devicePixelRatio < 1.6, powerPreference: 'high-performance' });

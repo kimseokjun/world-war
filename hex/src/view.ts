@@ -52,6 +52,8 @@ function grain() {
 }
 export class View {
   r: any; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(FOV, 1, 10, 30000); u: any; d1: Uint8Array; tex1: any; W = 1; H = 1; dpr = 1; q0: number; r0: number; cols: number; rows: number; at: Int32Array; kind: string; hgt: Float32Array; seen: Uint8Array; private units: any[] = []; private forts: any[] = []; private works: any[] = []; private ships: any[] = []; private jets: any; private rockets: any; private booms: any; private wet!: Int32Array; private redo = true; private v = new THREE.Vector3(); private ray = new THREE.Vector3(); private D: number;
+  /** 지도를 바꿀 때 그림 자리를 비운다 */
+  kill() { this.r.dispose(); this.r.forceContextLoss(); }
   constructor(cv: HTMLCanvasElement, public w: World, pal: string[]) {
     this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: devicePixelRatio < 1.6, powerPreference: 'high-performance' }); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.setClearColor(0xcbb88f);
     const d = w.d, [q0, r0, cols, rows] = d.grid; this.q0 = q0; this.r0 = r0; this.cols = cols; this.rows = rows; this.kind = d.kind; this.D = d.size; this.at = new Int32Array(cols * rows).fill(-1); this.seen = new Uint8Array(cols * rows); this.hgt = new Float32Array(w.all).fill(.6);

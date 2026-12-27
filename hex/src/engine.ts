@@ -28,6 +28,8 @@ export const RULES = {
   wallHp: 900, chip: [2, .7], mendWall: 15, share: .5, // 성벽(서 있는 동안 안쪽은 안 다친다): 튼튼함, 부수는 힘(고정, 인원의 거듭제곱), 초당 수리, 탑에서 도우러 나오는 비율
   goal: .6, retreat: .15, level: [.55, .72, 1],
 };
+/** 고를 수 있는 지도: 이름과 파일 */
+export const MAPS: Record<string, [string, string]> = { asia: ['동아시아', 'hex.json'], europe: ['유럽', 'maps/europe.json'], mideast: ['중동·인도', 'maps/mideast.json'], oceania: ['동남아·호주', 'maps/oceania.json'], namerica: ['북미', 'maps/namerica.json'], samerica: ['남미', 'maps/samerica.json'], africa: ['아프리카', 'maps/africa.json'] };
 export interface MapData { grid: [number, number, number, number]; kind: string; size: number; cells: [number, number, number, string, number, string][]; river: [number, number][]; sea: [number, number][]; rivers: Record<string, [number, number][]>; bg: string }
 export class World {
   n: number; t: number[]; x: number[] = []; y: number[] = []; name: string[]; city: boolean[]; side: string[]; adj: number[][]; near: number[][]; private rings = new Map<number, Map<number, number>>(); river = new Set<number>(); sea = new Set<number>(); at = new Map<string, number>(); land: number; goal: number; /** 바다 칸은 n번부터 all번 앞까지. sail은 배로 갈 수 있는 옆 칸(땅이면 옆 바다, 바다면 옆 바다와 내릴 수 있는 땅), coast는 바다에 붙은 땅 */ all: number; grid: number[] = []; sail: number[][]; coast: number[]; private wides = new Map<number, Map<number, number>>(); private names = new Map<number, string>(); horse = new Set<number>();
@@ -78,7 +80,7 @@ export const CARDS: [string, string][][] = [[],
 export interface Pact { a: number; b: number; end?: number }
 export interface Lent { n: number; own: number; pool: number; from: number; help: number }
 export interface Ev { t: number; type: 'hit' | 'lost' | 'cap' | 'dead' | 'win' | 'fall' | 'break' | 'era' | 'boom' | 'part'; by: number; vs: number; at: number }
-export interface State { t: number; seed: number; owner: number[]; troops: number[]; cut: boolean[]; players: Player[]; armies: Army[]; next: number; winner: number; level: number; /** 온라인 서버. 혼자 남아도 안 끝난다(언제든 새로 들어올 수 있어서) */ live?: boolean; /** 동맹. end가 있으면 깨져서 그 시각에 끝난다 */ pacts?: Pact[]; ev: Ev[]; dirty: boolean;
+export interface State { t: number; seed: number; owner: number[]; troops: number[]; cut: boolean[]; players: Player[]; armies: Army[]; next: number; winner: number; level: number; /** 온라인 서버. 혼자 남아도 안 끝난다(언제든 새로 들어올 수 있어서) */ live?: boolean; /** 혼자 하는 판의 지도 */ map?: string; /** 동맹. end가 있으면 깨져서 그 시각에 끝난다 */ pacts?: Pact[]; ev: Ev[]; dirty: boolean;
   /** 칸마다 건물 번호(0 없음, 1 막사, 2 농장, 3 수비탑, 4 성벽, 5 시장, 6 벌목장, 7 채석장, 8 항구, 9 비행장, 10 미사일 기지)와 다 지어지는 시각 */ bld: number[]; ready: number[];
   /** 금이 간 성벽의 남은 튼튼함 */ worn: Record<number, number>;
   /** 공격받는 칸에 나라와 탑에서 보낸 병력 */ lent: Record<number, Lent>;

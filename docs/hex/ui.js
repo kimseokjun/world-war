@@ -1,8 +1,8 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact, CARDS, owed, choose, reachAir, reachShell, span as term } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact, CARDS, owed, choose, reachAir, reachShell, span as term, MAPS } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
-import { ask, sign, signed, reachable, WEB } from './net.js';
+import { ask as call, sign, signed, reachable, WEB } from './net.js';
 const $ = (id) => document.getElementById(id);
 const cv = $('map'), g = cv.getContext('2d'), KEY = 'hex-east-4';
 const COL = ['#e8432b', '#3b78e0', '#e6b422', '#8a57c9', '#23a07a', '#e07fb0', '#4a5568', '#d9772b', '#5cb7d6', '#93a81e', '#a8593a', '#c0398a', '#6b7fd1', '#2f7d3b', '#b08968', '#7a8a99', '#0f7f8c', '#b5d334', '#7c2d5e', '#f2a07b', '#1f3a7a', '#c9b7f0', '#5e4a1e', '#8fd6b4'];
@@ -272,6 +272,37 @@ function look() { if (!S)
     if (p.id && p.alive)
         met.add(p.id); }
 /* ---------- 온라인 ---------- */
+/** 지금 펼친 지도. 다른 지도의 서버에 들어가면 그 지도로 바꾼다 */
+let mapId = '';
+async function useMap(id) {
+    if (id === mapId || !MAPS[id])
+        return;
+    const d = await (await fetch(MAPS[id][1])).json(), old = $('gl');
+    S = null;
+    clear();
+    pickAt = -1;
+    w = new World(d);
+    mapId = id;
+    seen = new Set();
+    ringOf = '';
+    if (view) {
+        view.kill();
+        const c = old.cloneNode();
+        old.replaceWith(c);
+    }
+    view = new View($('gl'), w, COL);
+    lim = { a: Math.min(...w.x.slice(0, w.n)), b: Math.max(...w.x.slice(0, w.n)), c: Math.min(...w.y.slice(0, w.n)), d: Math.max(...w.y.slice(0, w.n)) };
+    put('mapN', `<b>${MAPS[id][0]}</b> <small>땅 ${num(w.land)}칸</small>`);
+    size();
+    whole();
+}
+async function ask(a, more = {}) { const r = await call(a, more); if (r.map)
+    try {
+        await useMap(r.map);
+    }
+    catch {
+        return { ok: false, why: '지도를 못 불러왔어. 인터넷을 확인해줘' };
+    } return r; }
 /** 들어갈 서버를 구경하며 시작할 땅을 고르는 중 */
 let pick = null;
 let net = null, room = null, busy = false, touched = 0, late = false;
@@ -283,7 +314,7 @@ const left = (ms) => { const m = Math.max(1, Math.ceil(ms / 6e4)), d = Math.floo
 /** 실제 시각을 글로(한국 시각): 1월 9일 토요일 저녁 8시 */
 const when = (ms) => { const d = new Date(ms + 9 * 36e5), h = d.getUTCHours(); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${'일월화수목금토'[d.getUTCDay()]}요일 ${h >= 18 ? '저녁' : h >= 12 ? '오후' : '오전'} ${h % 12 || 12}시`; };
 /** 서버 이름: 여는 날과 번호 */
-const nick = (open, no) => { const d = new Date(open + 9 * 36e5); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${no}서버`; };
+const nick = (open, no, map = mapId) => { const d = new Date(open + 9 * 36e5); return `${MAPS[map]?.[0] ?? ''} ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${no}서버`; };
 /** 걸어둔 예약. 혼자 할 때는 내 판에 바로 들어 있다 */
 const plans = () => net ? net.view.orders : S?.orders?.[0] ?? [];
 const jail = () => S.players[0];
@@ -396,7 +427,7 @@ async function lobbyView(r) {
         return;
     }
     const now = l.now;
-    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => { const wait = g.status === 'open', done = g.status === 'done', can = g.mine || !done && g.people < l.most; return `<li><div><b>${nick(g.open, g.no)}</b><span>${done ? `끝났어. ${g.win ? '내가 이겼어!' : g.won ? `${esc(g.won)} 승리` : ''}` : wait ? `${left(g.open - now)} 뒤 열려` : `${left(g.till - now)} 뒤 끝나`}</span>${done ? '' : `<span>${wait ? '신청' : '사람'} ${g.people}/${l.most}명${g.mine ? wait ? ', 신청했어' : ', 하는 중이야' : ''}</span>`}</div>${can ? `<button class="bar ${done ? '' : 'go'}" data-a="${g.mine && !wait ? 'open' : wait ? 'enter' : 'scout'}" data-g="${g.id}"><span>${done ? '결과 보기' : wait ? g.mine ? '땅 고르기' : '신청하기' : '들어가기'}</span></button>` : done ? '' : '<span>다 찼어</span>'}</li>`; }).join('')}</ul>` : '<p class="note">지금은 열린 서버가 없어. 새 서버가 열리면 여기에 나와</p><button class="bar wide" data-a="again"><span>새로고침</span></button>'}<button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
+    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => { const wait = g.status === 'open', done = g.status === 'done', can = g.mine || !done && g.people < l.most; return `<li><div><b>${nick(g.open, g.no, g.map)}</b><span>${done ? `끝났어. ${g.win ? '내가 이겼어!' : g.won ? `${esc(g.won)} 승리` : ''}` : wait ? `${left(g.open - now)} 뒤 열려` : `${left(g.till - now)} 뒤 끝나`}</span>${done ? '' : `<span>${wait ? '신청' : '사람'} ${g.people}/${l.most}명${g.mine ? wait ? ', 신청했어' : ', 하는 중이야' : ''}</span>`}</div>${can ? `<button class="bar ${done ? '' : 'go'}" data-a="${g.mine && !wait ? 'open' : wait ? 'enter' : 'scout'}" data-g="${g.id}"><span>${done ? '결과 보기' : wait ? g.mine ? '땅 고르기' : '신청하기' : '들어가기'}</span></button>` : done ? '' : '<span>다 찼어</span>'}</li>`; }).join('')}</ul>` : '<p class="note">지금은 열린 서버가 없어. 새 서버가 열리면 여기에 나와</p><button class="bar wide" data-a="again"><span>새로고침</span></button>'}<button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
 }
 $('net').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
@@ -1244,8 +1275,30 @@ else
 function start() { let c = pickAt; if (c < 0)
     do
         c = Math.floor(Math.random() * w.n);
-    while (w.t[c] === 2 || w.adj[c].length < 4); S = newGame(w, c, '내 나라', Math.floor(Math.random() * 1e9), level); play(); }
+    while (w.t[c] === 2 || w.adj[c].length < 4); S = newGame(w, c, '내 나라', Math.floor(Math.random() * 1e9), level); S.map = mapId; play(); }
 function play() { document.body.classList.remove('title'); evAt = S.ev.length ? S.ev[S.ev.length - 1].t : 0; lostN = 0; running = true; look(); centre(S.players[0].capital, small() ? 1.15 : 1.5); board(); }
+/** 지난번에 고른 지도 */
+function near0() { try {
+    return localStorage.getItem('hex-map') ?? 'asia';
+}
+catch {
+    return 'asia';
+} }
+let turning = false;
+for (const [id, d] of [['mapL', -1], ['mapR', 1]])
+    $(id).onclick = async () => { if (turning)
+        return; turning = true; const l = Object.keys(MAPS), n = l[(l.indexOf(mapId) + d + l.length) % l.length]; put('mapN', `<b>${MAPS[n][0]}</b> <small>펼치는 중</small>`); try {
+        await useMap(n);
+        try {
+            localStorage.setItem('hex-map', n);
+        }
+        catch { /* 기억 못 해도 계속 */ }
+        title();
+    }
+    catch {
+        say('지도를 못 불러왔어. 인터넷을 확인해줘', 'b');
+        put('mapN', `<b>${MAPS[mapId][0]}</b> <small>땅 ${num(w.land)}칸</small>`);
+    } turning = false; };
 const saved = () => { try {
     return localStorage.getItem(KEY);
 }
@@ -1253,8 +1306,10 @@ catch {
     return null;
 } };
 $('tGo').onclick = start;
-$('tCont').onclick = () => { try {
-    S = JSON.parse(saved());
+$('tCont').onclick = async () => { try {
+    const t = JSON.parse(saved());
+    await useMap(t.map ?? 'asia');
+    S = t;
     mend(S);
     tally(w, S);
     coach = 2;
@@ -1347,4 +1402,4 @@ function frame(now) {
     }
 }
 size();
-fetch('hex.json').then(r => r.json()).then((d) => { w = new World(d); view = new View($('gl'), w, COL); lim = { a: Math.min(...w.x.slice(0, w.n)), b: Math.max(...w.x.slice(0, w.n)), c: Math.min(...w.y.slice(0, w.n)), d: Math.max(...w.y.slice(0, w.n)) }; size(); title(); $('load').remove(); requestAnimationFrame(frame); document.fonts?.ready.then(() => dirty = true); }).catch(() => { $('load').textContent = '이 기기에서는 입체 지도를 열 수 없어. 다른 브라우저로 열어 줘'; });
+useMap(MAPS[near0()] ? near0() : 'asia').then(() => { title(); $('load').remove(); requestAnimationFrame(frame); document.fonts?.ready.then(() => dirty = true); }).catch(() => { $('load').textContent = '이 기기에서는 입체 지도를 열 수 없어. 다른 브라우저로 열어 줘'; });

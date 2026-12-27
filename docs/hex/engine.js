@@ -28,6 +28,8 @@ export const RULES = {
     wallHp: 900, chip: [2, .7], mendWall: 15, share: .5, // 성벽(서 있는 동안 안쪽은 안 다친다): 튼튼함, 부수는 힘(고정, 인원의 거듭제곱), 초당 수리, 탑에서 도우러 나오는 비율
     goal: .6, retreat: .15, level: [.55, .72, 1],
 };
+/** 고를 수 있는 지도: 이름과 파일 */
+export const MAPS = { asia: ['동아시아', 'hex.json'], europe: ['유럽', 'maps/europe.json'], mideast: ['중동·인도', 'maps/mideast.json'], oceania: ['동남아·호주', 'maps/oceania.json'], namerica: ['북미', 'maps/namerica.json'], samerica: ['남미', 'maps/samerica.json'], africa: ['아프리카', 'maps/africa.json'] };
 export class World {
     d;
     n;
