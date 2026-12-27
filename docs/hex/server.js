@@ -1,6 +1,6 @@
 // 온라인 서버가 받는 요청 처리. 데이터베이스는 q와 tx로만 만지고, 시각은 밖에서 받는다
 import { tally, mend } from './engine.js';
-import { DT, HUMANS, open, spot, run, act, peek, leave, spawn, whySpawn, gift, pack } from './online.js';
+import { DT, HUMANS, open, spot, run, act, peek, leave, spawn, whySpawn, pack } from './online.js';
 class No extends Error {
 }
 const no = (t) => { throw new No(t); }, hexes = (b) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''), hash = async (t) => hexes(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
@@ -111,7 +111,7 @@ async function serve(db, w, r, now) {
         const s = wake(g.state);
         if (s.gone?.includes(Number(me.id)))
             no('나온 서버에는 다시 못 들어가');
-        return { g: g.id, no: g.no, speed: g.speed, open: Number(g.opens_ms), till: Number(g.closes_ms), now, scout: peek(w, s, -1), gift: gift(s) };
+        return { g: g.id, no: g.no, speed: g.speed, open: Number(g.opens_ms), till: Number(g.closes_ms), now, scout: peek(w, s, -1) };
     }
     if (r.a === 'enter') {
         const gid = Number(r.g);

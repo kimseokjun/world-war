@@ -5,7 +5,7 @@ import { unpack, act, orders } from './online.js';
 import { ask, sign, signed, reachable, WEB } from './net.js';
 const $ = (id) => document.getElementById(id);
 const cv = $('map'), g = cv.getContext('2d'), KEY = 'hex-east-4';
-const COL = ['#e8432b', '#3b78e0', '#e6b422', '#8a57c9', '#23a07a', '#e07fb0', '#4a5568', '#d9772b', '#5cb7d6', '#93a81e', '#a8593a', '#c0398a', '#6b7fd1', '#2f7d3b', '#b08968', '#7a8a99'];
+const COL = ['#e8432b', '#3b78e0', '#e6b422', '#8a57c9', '#23a07a', '#e07fb0', '#4a5568', '#d9772b', '#5cb7d6', '#93a81e', '#a8593a', '#c0398a', '#6b7fd1', '#2f7d3b', '#b08968', '#7a8a99', '#0f7f8c', '#b5d334', '#7c2d5e', '#f2a07b', '#1f3a7a', '#c9b7f0', '#5e4a1e', '#8fd6b4'];
 const SHAPE = ['평지', '언덕', '높은 산', '숲', '사막'];
 let w, S = null, W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, z: .3 }, level = 1, pickAt = -1, running = false, sel = -1, selArmy = -1, ratio = 1, draw = null, mode2 = 0, menu = false, lastHit = new Map(), last = 0, seen = new Set(), met = new Set(), evAt = 0, lostN = 0, lostAt = -1, lostT = 0, view, coach = 0, dirty = true;
 const num = (n) => Math.floor(n).toLocaleString('ko-KR'), esc = (t) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]), clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -367,8 +367,8 @@ async function lobbyView(r) {
         return;
     }
     if (pick) {
-        const g = pick.gift, o = pickAt >= 0 ? S.owner[pickAt] : -1;
-        put('netB', `<p class="big">${nick(pick.open, pick.no)}</p><p>${pickAt < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 빈 땅이나 AI 나라 땅이면 어디든 돼' : `<b>${w.place(pickAt)}</b> · ${SHAPE[w.t[pickAt]]}${o > 0 ? ` · ${esc(S.players[o].name)} 땅` : ''}`}</p><p class="note">늦게 와도 괜찮아. 둘레 땅 <b>${num(g.lands)}칸</b>, 병력 <b>${num(g.pool)}명</b>, <b>${ERAS[g.era]}</b> 시대로 시작하고, <b>${left(g.safe * pick.speed * 1000)}</b> 동안 아무도 못 쳐들어와</p><button class="bar go wide" data-a="spawn"${pickAt < 0 ? ' disabled' : ''}><span>여기서 시작하기</span></button><button class="bar wide" data-a="again"><span>서버 목록</span></button>`);
+        const o = pickAt >= 0 ? S.owner[pickAt] : -1;
+        put('netB', `<p class="big">${nick(pick.open, pick.no)}</p><p>${pickAt < 0 ? '<b>지도에서 시작할 땅을 눌러줘.</b> 빈 땅이나 AI 나라 땅이면 어디든 돼' : `<b>${w.place(pickAt)}</b> · ${SHAPE[w.t[pickAt]]}${o > 0 ? ` · ${esc(S.players[o].name)} 땅` : ''}`}</p><p class="note">고른 땅 한 칸에서 시작해. <b>${left(RULES.safe * pick.speed * 1000)}</b> 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</p><button class="bar go wide" data-a="spawn"${pickAt < 0 ? ' disabled' : ''}><span>여기서 시작하기</span></button><button class="bar wide" data-a="again"><span>서버 목록</span></button>`);
         return;
     }
     if (r?.people && !r.on)
@@ -504,7 +504,7 @@ function board() {
         castle();
     const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands);
     put('rankT', `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
-    put('rankL', l.filter(q => !q.id || met.has(q.id)).slice(0, small() ? 6 : 9).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}${guarded(S, q.id) ? ', 보호 중' : ''}</small></span><b>${q.lands}</b></li>`).join('') + (l.some(q => q.id && !met.has(q.id)) ? `<li class="note">못 만난 나라 ${l.filter(q => q.id && !met.has(q.id)).length}곳</li>` : '') + (guarded(S, 0) ? `<li class="note">${wait(S.players[0].safe - S.t)} 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
+    put('rankL', l.filter((q, k) => k < (small() ? 6 : 9) || !q.id).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}${guarded(S, q.id) ? ', 보호 중' : ''}</small></span><b>${q.lands}</b></li>`).join('') + (guarded(S, 0) ? `<li class="note">${wait(S.players[0].safe - S.t)} 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
     const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
     put('mineL', (ar.map(a => `<button data-m="${a.id}" aria-pressed="${selArmy === a.id}">${ico('flag')}<span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? `돌아오는 중, ${wait(eta(a))} 남음` : idle(a) ? '머무는 중' : `${wait(eta(a))} 뒤 도착`}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}">${ico('tower')}<span>${w.place(i)} 수비탑</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}" aria-label="예약 취소">${ico('clock')}<span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
     put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));

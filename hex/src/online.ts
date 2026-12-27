@@ -48,18 +48,14 @@ export function act(w: World, s: Online, o: number, m: Cmd): string {
   if (m.k === 'empty') return cell(w, m.c) && empty(s, o, m.c) ? (tally(w, s), '') : '싸우는 중에는 못 빼';
   void p; return '모르는 명령이야';
 }
-/** 늦게 들어온 사람이 받는 것: 다른 나라 평균보다 조금 적은 땅, 병력, 자원, 시대 */
-export function gift(s: Online, skip = -1) { const l = s.players.filter(p => p.alive && p.id !== skip), avg = (f: (p: Player) => number) => l.reduce((a, p) => a + f(p), 0) / Math.max(1, l.length), k = RULES.late1; return { lands: Math.max(1, Math.round(avg(p => p.lands) * k)), pool: Math.max(RULES.start, Math.round(avg(p => p.total) * k)), res: RULES.stock.map((n, i) => Math.max(n, Math.round(avg(p => p.res[i]) * k))), era: Math.floor(avg(p => p.era)), safe: RULES.safe }; }
 /** 거기서 새로 시작할 수 없으면 까닭을 돌려준다. 사람이 하는 나라의 땅과 그 성채 둘레, AI의 성채는 안 된다 */
 export function whySpawn(w: World, s: Online, c: unknown): string { if (!cell(w, c) || w.t[c] === 2 || w.adj[c].length < 4) return '거기서는 시작할 수 없어'; const o = s.owner[c]; if (o >= 0 && s.players[o].kind === 'human') return `${s.players[o].name}의 땅이야. 다른 데를 골라줘`; if (o >= 0 && s.players[o].capital === c) return 'AI 나라의 성채가 있는 칸이야'; if (s.players.some(p => p.alive && p.kind === 'human' && p.capital >= 0 && w.far(p.capital, c) < RULES.far)) return '다른 사람 성채와 너무 가까워. 8칸 넘게 떨어져야 해'; return ''; }
-/** 고른 칸에 새 나라를 세운다. 멸망한 AI 자리나 제일 작은 AI 나라 자리를 쓰고, 그 나라 땅은 주인 없는 땅이 된다. 나라 번호를 돌려준다 */
+/** 고른 칸 하나에 새 나라를 세운다. 처음 시작하는 사람과 똑같이 한 칸, 처음 병력과 자원, 구석기다. 멸망한 AI의 번호를 다시 쓰고, 없으면 나라를 하나 늘린다. 나라 번호를 돌려준다 */
 export function spawn(w: World, s: Online, c: number, name: string): number {
-  if (s.winner >= 0 || whySpawn(w, s, c)) return -1; tally(w, s); const q = s.players.filter(p => p.kind === 'ai').sort((a, b) => +a.alive - +b.alive || a.lands - b.lands)[0]; if (!q) return -1; const g = gift(s, q.id), o = q.id;
-  s.owner.forEach((v, i) => { if (v === o) { s.owner[i] = -1; s.bld[i] = 0; s.troops[i] = Math.round(4 * (w.city[i] ? 2 : 1)); delete s.worn[i]; delete s.lent[i]; delete s.cool[i]; } }); s.armies = s.armies.filter(a => a.o !== o); s.miss = s.miss.filter(m => m.o !== o);
-  Object.assign(q, { name, kind: 'human', alive: true, capital: c, pool: g.pool, res: g.res, era: g.era, up: 0, stop: 0, crew: undefined, safe: s.t + RULES.safe }); s.news[o] = []; s.orders[o] = []; s.met[o] = [];
-  // 시작 칸에서 가까운 빈 땅과 AI 땅(성채 빼고)을 차례로 받는다
-  const seen = new Set([c]), l = [c]; let n = 0; for (const i of l) { if (n >= g.lands) break; const v = s.owner[i]; if (v >= 0 && (s.players[v].kind === 'human' || s.players[v].capital === i)) continue; if (v >= 0) { s.players[v].pool += s.troops[i]; delete s.worn[i]; delete s.lent[i]; } if (i === c || s.bld[i] === 3 || s.bld[i] === 4) s.bld[i] = 0; s.owner[i] = o; s.troops[i] = 0; n++; for (const j of w.adj[i]) if (!seen.has(j) && !w.sea.has(w.key(i, j))) { seen.add(j); l.push(j); } }
-  for (const a of s.armies) if (!a.air && here(a) < w.n && s.owner[here(a)] === o) { s.players[a.o].pool += a.n; a.n = 0; } s.armies = s.armies.filter(a => a.n >= 1); s.dirty = true; tally(w, s); return o;
+  if (s.winner >= 0 || whySpawn(w, s, c)) return -1; const dead = s.players.find(p => p.kind === 'ai' && !p.alive), o = dead?.id ?? s.players.length; if (o >= RULES.seats) return -1; const v = s.owner[c];
+  s.players[o] = { id: o, name, kind: 'human', alive: true, capital: c, pool: RULES.start, stop: 0, main: 0, each: 0, has: Array(RULES.need.length).fill(0), res: [...RULES.stock], inc: [0, 0, 0], era: 0, up: 0, horse: 0, crop: 0, lands: 1, linked: 1, total: RULES.start, limit: 0, rate: 0, think: 0, safe: s.t + RULES.safe }; s.news[o] = []; s.orders[o] = []; s.met[o] = [];
+  if (v >= 0) s.players[v].pool += s.troops[c]; s.owner[c] = o; s.troops[c] = 0; s.bld[c] = 0; s.ready[c] = 0; delete s.worn[c]; delete s.lent[c]; delete s.cool[c];
+  for (const a of s.armies) if (a.o === o) a.n = 0; else if (!a.air && here(a) === c) { s.players[a.o].pool += a.n; a.n = 0; } s.armies = s.armies.filter(a => a.n >= 1); s.miss = s.miss.filter(m => m.o !== o); s.dirty = true; tally(w, s); return o;
 }
 const f1 = (n: number) => Math.round(n * 10) / 10, f3 = (n: number) => Math.round(n * 1000) / 1000;
 /** 화면에 보낼 것. 안개가 없어서 땅과 부대는 다 보이고, 받는 사람이 늘 0번이 되도록 번호를 바꾼다. o가 -1이면 아직 안 들어온 구경꾼 */

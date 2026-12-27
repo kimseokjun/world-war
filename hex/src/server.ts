@@ -1,6 +1,6 @@
 // 온라인 서버가 받는 요청 처리. 데이터베이스는 q와 tx로만 만지고, 시각은 밖에서 받는다
 import { World, tally, mend } from './engine.js';
-import { Online, Cmd, DT, HUMANS, open, spot, run, act, peek, leave, spawn, whySpawn, gift, pack } from './online.js';
+import { Online, Cmd, DT, HUMANS, open, spot, run, act, peek, leave, spawn, whySpawn, pack } from './online.js';
 type Q = (text: string, args?: unknown[]) => Promise<any[]>;
 export interface Db { q: Q; tx<T>(f: (q: Q) => Promise<T>): Promise<T> }
 export interface Req { a: string; key?: string; name?: string; pw?: string; g?: number; c?: number; cmd?: Cmd }
@@ -42,7 +42,7 @@ async function serve(db: Db, w: World, r: Req, now: number): Promise<object> {
     await plan(db, w, now); const l = await db.q("select g.id, g.no, g.status, g.opens_ms, g.closes_ms, m.u is not null as mine, m.p, case when g.status = 'done' then g.state end as state, (select count(*)::int from hex.seats x where x.g = g.id) as people from hex.games g left join hex.seats m on m.g = g.id and m.u = $1 where g.round is not null and (g.status <> 'done' or m.u is not null and g.closes_ms > $2) order by g.opens_ms desc, g.no", [me.id, now - 7 * DAY]);
     return { name: me.name, now, most: HUMANS, games: l.map(({ state, p, opens_ms, closes_ms, ...g }) => { const s = state ? JSON.parse(state) as Online : null; return { ...g, open: Number(opens_ms), till: Number(closes_ms), won: s ? s.players[s.winner]?.name ?? '' : '', win: !!s && s.winner === p }; }) };
   }
-  if (r.a === 'scout') { const [g] = await db.q("select id, no, speed, at_ms, opens_ms, closes_ms, state from hex.games where id = $1 and round is not null and status = 'on'", [Number(r.g) || 0]); if (!g) no('지금은 들어갈 수 없는 서버야'); const s = wake(g.state); if (s.gone?.includes(Number(me.id))) no('나온 서버에는 다시 못 들어가'); return { g: g.id, no: g.no, speed: g.speed, open: Number(g.opens_ms), till: Number(g.closes_ms), now, scout: peek(w, s, -1), gift: gift(s) }; }
+  if (r.a === 'scout') { const [g] = await db.q("select id, no, speed, at_ms, opens_ms, closes_ms, state from hex.games where id = $1 and round is not null and status = 'on'", [Number(r.g) || 0]); if (!g) no('지금은 들어갈 수 없는 서버야'); const s = wake(g.state); if (s.gone?.includes(Number(me.id))) no('나온 서버에는 다시 못 들어가'); return { g: g.id, no: g.no, speed: g.speed, open: Number(g.opens_ms), till: Number(g.closes_ms), now, scout: peek(w, s, -1) }; }
   if (r.a === 'enter') {
     const gid = Number(r.g); if (!Number.isInteger(gid)) no('서버를 골라줘');
     const got = await db.tx(async q => {

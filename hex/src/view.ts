@@ -13,7 +13,7 @@ function noise(x: number, y: number) { const i = Math.floor(x), j = Math.floor(y
 const VERT = `attribute float land; varying vec3 vP; varying vec3 vN; varying vec3 vC; varying float vL;
 void main(){ vP=position; vN=normal; vC=color; vL=land; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
 const FRAG = `precision highp float; varying vec3 vP; varying vec3 vN; varying vec3 vC; varying float vL;
-uniform sampler2D uD,uS; uniform vec4 uG; uniform float uSize,uPx,uT; uniform vec3 uPal[17]; uniform vec3 uSun; uniform float uFog;
+uniform sampler2D uD,uS; uniform vec4 uG; uniform float uSize,uPx,uT; uniform vec3 uPal[25]; uniform vec3 uSun; uniform float uFog;
 uniform sampler2D uN;
 float ns(vec2 p){ return texture2D(uN,p/64.).g; }
 float fb(vec2 p){ return texture2D(uN,p/64.).r; }
@@ -58,7 +58,7 @@ export class View {
     d.cells.forEach(([q, r], i) => this.at[this.gi(q, r)] = i); this.wet = new Int32Array(cols * rows).fill(-1); for (let i = w.n; i < w.all; i++) this.wet[w.grid[i]] = i;
     this.d1 = new Uint8Array(cols * rows * 4); const d2 = new Uint8Array(cols * rows * 4), tex = (a: Uint8Array) => { const t = new THREE.DataTexture(a, cols, rows, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
     for (let k = 0; k < cols * rows; k++) { const i = this.at[k]; d2[k * 4 + 2] = this.kind[k] === '2' ? 255 : 0; if (i < 0) continue; let b = 0; w.around(i).forEach((j, e) => { if (j >= 0 && w.river.has(w.key(i, j))) b |= 1 << e; }); d2[k * 4 + 1] = b; }
-    this.tex1 = tex(this.d1); this.u = { uN: { value: grain() }, uD: { value: this.tex1 }, uS: { value: tex(d2) }, uG: { value: new THREE.Vector4(q0, r0, cols, rows) }, uSize: { value: this.D }, uPx: { value: 1 }, uT: { value: 0 }, uFog: { value: 0 }, uSun: { value: new THREE.Vector3(...SUN).normalize() }, uPal: { value: Array.from({ length: 17 }, (_, i) => { const c = pal[i % pal.length]; return new THREE.Vector3(...[1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16) / 255)); }) } };
+    this.tex1 = tex(this.d1); this.u = { uN: { value: grain() }, uD: { value: this.tex1 }, uS: { value: tex(d2) }, uG: { value: new THREE.Vector4(q0, r0, cols, rows) }, uSize: { value: this.D }, uPx: { value: 1 }, uT: { value: 0 }, uFog: { value: 0 }, uSun: { value: new THREE.Vector3(...SUN).normalize() }, uPal: { value: Array.from({ length: 25 }, (_, i) => { const c = pal[i % pal.length]; return new THREE.Vector3(...[1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16) / 255)); }) } };
     this.ground(); this.props(); this.scene.add(new THREE.HemisphereLight(0xe8f1ff, 0x6b5a3a, 1.75)); const s = new THREE.DirectionalLight(0xfff0d2, 2.3); s.position.set(...SUN).multiplyScalar(1000); this.scene.add(s);
   }
   gi(q: number, r: number) { return (r - this.r0) * this.cols + q - this.q0; }
