@@ -1,8 +1,8 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute, build, raze, empty, why, starts, passable, tally, here, split, soon, raiseEra, whyEra, trade, full, ERAS, stride, hop, fire, whyFire } from './engine.js';
+import { World, State, Army, Player, RULES, newGame, step, send, recall, reroute, build, raze, empty, why, starts, passable, tally, here, split, soon, raiseEra, whyEra, trade, full, ERAS, stride, hop, fire, whyFire, pact, friend, part } from './engine.js';
 export interface News { t: number; k: string; by: number; at: number; n: number; b?: number }
 export interface Order { id: number; k: 'build' | 'send'; c: number; b: number; path?: number[]; q?: number; at?: number }
-export interface Online extends State { /** 스스로 나간 사람(다시 못 들어온다) */ gone?: number[]; news: Record<number, News[]>; orders: Record<number, Order[]>; met: Record<number, number[]>; oid: number }
+export interface Online extends State { /** 스스로 나간 사람(다시 못 들어온다) */ gone?: number[]; news: Record<number, News[]>; orders: Record<number, Order[]>; met: Record<number, number[]>; oid: number; /** 답을 기다리는 동맹 신청 */ asks?: { from: number; to: number }[] }
 export const DT = .1, HUMANS = 10, QUEUE = 20;
 const flies = (w: World, s: State, o: number, p: unknown): p is number[] => Array.isArray(p) && p.length === 2 && p.every(c => cell(w, c)) && hop(w, s, o, p);
 export type Cmd = { k: string; c?: number; b?: number; id?: number; n?: number; q?: number; wait?: number; path?: number[]; list?: Cmd[] };
@@ -18,7 +18,7 @@ function tell(s: Online, o: number, k: string, by: number, at: number, b?: numbe
 export function run(w: World, s: Online, n: number) {
   for (let i = 0; i < n && s.winner < 0; i++) {
     s.ev = []; step(w, s, DT); orders(w, s);
-    for (const e of s.ev) { if (e.type === 'hit') tell(s, e.vs, 'hit', e.by, e.at); else if (e.type === 'lost') { tell(s, e.vs, 'lost', e.by, e.at); tell(s, e.by, 'gain', e.vs, e.at); } else if (e.type === 'break') { tell(s, e.vs, 'crack', e.by, e.at); tell(s, e.by, 'break', e.vs, e.at); } else if (e.type === 'fall') { tell(s, e.vs, 'fall', e.by, e.at); tell(s, e.by, 'took', e.vs, e.at); } else if (e.type === 'era') { tell(s, e.by, 'era', -1, -1, s.players[e.by].era); for (const p of s.players) if (p.id !== e.by && s.met[p.id]?.includes(e.by)) tell(s, p.id, 'rise', e.by, -1, s.players[e.by].era); } else if (e.type === 'boom') { if (e.vs >= 0 && e.vs !== e.by) tell(s, e.vs, 'boom', e.by, e.at); tell(s, e.by, 'bang', e.vs, e.at); } else if (e.type === 'cap') tell(s, e.by, 'cap', -1, e.at); else if (e.type === 'dead') for (const p of s.players) tell(s, p.id, 'dead', e.vs, -1); else if (e.type === 'win') for (const p of s.players) tell(s, p.id, 'win', e.by, -1); }
+    for (const e of s.ev) { if (e.type === 'hit') tell(s, e.vs, 'hit', e.by, e.at); else if (e.type === 'lost') { tell(s, e.vs, 'lost', e.by, e.at); tell(s, e.by, 'gain', e.vs, e.at); } else if (e.type === 'break') { tell(s, e.vs, 'crack', e.by, e.at); tell(s, e.by, 'break', e.vs, e.at); } else if (e.type === 'fall') { tell(s, e.vs, 'fall', e.by, e.at); tell(s, e.by, 'took', e.vs, e.at); } else if (e.type === 'era') { tell(s, e.by, 'era', -1, -1, s.players[e.by].era); for (const p of s.players) if (p.id !== e.by && s.met[p.id]?.includes(e.by)) tell(s, p.id, 'rise', e.by, -1, s.players[e.by].era); } else if (e.type === 'boom') { if (e.vs >= 0 && e.vs !== e.by) tell(s, e.vs, 'boom', e.by, e.at); tell(s, e.by, 'bang', e.vs, e.at); } else if (e.type === 'cap') tell(s, e.by, 'cap', -1, e.at); else if (e.type === 'part') { tell(s, e.by, 'apart', e.vs, -1); tell(s, e.vs, 'apart', e.by, -1); } else if (e.type === 'dead') { lone(s, e.vs); for (const p of s.players) tell(s, p.id, 'dead', e.vs, -1); } else if (e.type === 'win') for (const p of s.players) tell(s, p.id, 'win', e.by, -1); }
   }
 }
 /** 예약한 명령. 건물은 앞에 건 것부터 병력이 모이면 짓고, 부대는 정한 시각에 떠난다 */
@@ -28,6 +28,11 @@ export function orders(w: World, s: Online) {
       if (q.k === 'build') { if (!first) continue; first = false; const e = why(w, s, o, q.c, q.b); if (!e) { build(w, s, o, q.c, q.b); drop(); tell(s, o, 'built', -1, q.c, q.b); } else if (!soon(e)) { drop(); tell(s, o, 'fail', -1, q.c, q.b); first = true; } }
       else if (s.t >= q.at!) { drop(); base ??= s.players[o].pool; const ok = send(w, s, o, q.path!, base * q.q!); tell(s, o, ok ? 'sent' : 'stay', -1, q.path![q.path!.length - 1]); } } }
 }
+/** 없어진 나라의 동맹과 신청을 지운다 */
+function lone(s: Online, o: number) { for (const p of [...s.pacts ?? []]) if (p.a === o || p.b === o) part(s, p.a, p.b); s.asks = s.asks?.filter(q => q.from !== o && q.to !== o); }
+const allies = (s: State, o: number) => (s.pacts ?? []).filter(p => p.a === o || p.b === o).length;
+/** 동맹을 신청할 수 없으면 까닭을 돌려준다. 상대가 먼저 신청했으면 받아들이는 것이 된다 */
+export function whyAlly(s: Online, o: number, t: number): string { const q = s.players[t]; if (!q || t === o || !q.alive || q.kind !== 'human') return '동맹을 맺을 수 없는 나라야'; const p = pact(s, o, t); if (p) return p.end ? '깨지는 중이야. 끝나면 다시 신청할 수 있어' : '이미 동맹이야'; if (allies(s, o) >= RULES.pact[0]) return `동맹은 ${RULES.pact[0]}나라까지야`; if (allies(s, t) >= RULES.pact[0]) return `${q.name}, 동맹이 이미 ${RULES.pact[0]}나라야`; return s.asks?.some(a => a.from === o && a.to === t) ? '이미 신청했어. 답을 기다려줘' : ''; }
 /** 사람이 보낸 명령을 확인하고 처리한다. 안 되면 까닭을 돌려준다 */
 export function act(w: World, s: Online, o: number, m: Cmd): string {
   if (s.winner >= 0) return '이미 끝난 판이야'; if (!s.players[o]?.alive) return '나라가 멸망했어'; const p = s.players[o], l = s.orders[o] ??= [];
@@ -42,6 +47,14 @@ export function act(w: World, s: Online, o: number, m: Cmd): string {
   if (m.k === 'later') { if (!trail(w, m.path) && !flies(w, s, o, m.path) || !starts(w, s, o, m.path) || !passable(w, s, o, m.path) || !(m.q! > 0 && m.q! <= 1) || !(m.wait! > 0 && m.wait! < 2000)) return '예약할 수 없는 길이야'; if (l.length >= QUEUE) return `예약은 ${QUEUE}개까지야`; l.push({ id: s.oid++, k: 'send', c: m.path[m.path.length - 1], b: 0, path: m.path, q: m.q, at: s.t + m.wait! }); return ''; }
   if (m.k === 'era') { const e = whyEra(s, o); return e || (raiseEra(s, o) ? '' : '지금은 못 올려'); }
   if (m.k === 'buy') { if (!(m.n === 10 || m.n === 100 || m.n === 1000)) return '살 수 없는 양이야'; return trade(s, o, m.b!, m.n) ? '' : `금이 모자라거나 아직 ${ERAS[RULES.coin]} 시대가 아니야`; }
+  // 동맹. 화면의 나라 번호는 내가 0번이 되도록 바뀌어 있어서 되돌린다
+  if (m.k === 'ally' || m.k === 'deny' || m.k === 'part') { const t = m.id === o ? 0 : m.id!; if (!Number.isInteger(t) || !s.players[t] || t === o || m.id === 0) return '동맹을 맺을 수 없는 나라야'; const asks = s.asks ??= [];
+    if (m.k === 'ally') { const e = whyAlly(s, o, t); if (e) return e; const i = asks.findIndex(a => a.from === t && a.to === o); if (i < 0) { asks.push({ from: o, to: t }); tell(s, t, 'ask', o, -1); return ''; } asks.splice(i, 1); (s.pacts ??= []).push({ a: t, b: o }); tell(s, t, 'ally', o, -1); tell(s, o, 'ally', t, -1); return ''; }
+    if (m.k === 'deny') { const i = asks.findIndex(a => a.from === t && a.to === o || a.from === o && a.to === t); if (i < 0) return '이미 없어진 신청이야'; const [a] = asks.splice(i, 1); if (a.from === t) tell(s, t, 'nope', o, -1); return ''; }
+    const p = pact(s, o, t); if (!p) return '동맹이 아니야'; if (p.end) return '이미 깨지는 중이야'; p.end = s.t + RULES.pact[1]; tell(s, t, 'bye', o, -1);
+    // 서로의 땅을 지나려고 예약해 둔 부대는 끝난 뒤에 공격이 되어 버리니까 지운다
+    for (const [x, y] of [[o, t], [t, o]]) if (s.orders[x]) s.orders[x] = s.orders[x].filter(q => { const on = q.k === 'send' && q.path!.some(c => c < w.n && s.owner[c] === y); if (on) tell(s, x, 'stay', -1, q.c); return !on; }); return '';
+  }
   if (m.k === 'cancel') { const i = l.findIndex(q => q.id === m.id); if (i >= 0) l.splice(i, 1); return ''; }
   if (m.k === 'raze') return cell(w, m.c) && raze(s, o, m.c) ? (tally(w, s), '') : '싸우는 중에는 못 없애';
   if (m.k === 'empty') return cell(w, m.c) && empty(s, o, m.c) ? (tally(w, s), '') : '싸우는 중에는 못 빼';
@@ -66,19 +79,19 @@ export function peek(w: World, s: Online, o: number) {
   const armies = s.armies.map(a => ({ id: a.id, o: id(a.o), n: f1(a.n), path: a.o === o ? a.path : a.path.slice(a.i, a.i + 2), i: a.o === o ? a.i : 0, p: f3(a.p), fight: a.fight, held: a.held, back: !!a.back && a.o === o, air: !!a.air }));
   const miss = s.miss.map(m => ({ ...m, o: id(m.o), t0: f3(m.t0), t1: f3(m.t1) })), cool: Record<number, number> = {}; for (const k in s.cool) if (s.owner[k] === o && s.cool[k] > s.t) cool[k] = f1(s.cool[k]);
   // 다가오는 적: 보이는 부대가 내 땅에 처음 닿는 칸과 남은 시간
-  const near: { at: number; by: number; n: number; eta: number }[] = []; for (const a of s.armies) { if (o < 0 || a.o === o || s.owner[here(a)] === o) continue; let t = 0; for (let k = a.i + 1; k < a.path.length && k < a.i + 24; k++) { const c = a.path[k], v = s.owner[c]; t += stride(w, s, a, k) * (k === a.i + 1 ? 1 - Math.min(1, a.p) : 1); if (v === o) { near.push({ at: c, by: id(a.o), n: Math.round(a.n), eta: f1(t) }); break; } } }
-  return { t: f3(s.t), winner: s.winner < 0 ? -1 : id(s.winner), level: s.level, players, own, wild, mil, blds, worn, armies, miss, cool, shots: s.shots, near: near.sort((a, b) => a.eta - b.eta).slice(0, 8), news: (s.news[o] ?? []).map(q => ({ ...q, by: q.by < 0 ? -1 : id(q.by), who: q.by < 0 ? '' : s.players[q.by].name })), orders: s.orders[o] ?? [] };
+  const near: { at: number; by: number; n: number; eta: number }[] = []; for (const a of s.armies) { if (o < 0 || a.o === o || friend(s, o, a.o) || s.owner[here(a)] === o) continue; let t = 0; for (let k = a.i + 1; k < a.path.length && k < a.i + 24; k++) { const c = a.path[k], v = s.owner[c]; t += stride(w, s, a, k) * (k === a.i + 1 ? 1 - Math.min(1, a.p) : 1); if (v === o) { near.push({ at: c, by: id(a.o), n: Math.round(a.n), eta: f1(t) }); break; } } }
+  return { t: f3(s.t), winner: s.winner < 0 ? -1 : id(s.winner), level: s.level, players, own, wild, mil, blds, worn, armies, miss, cool, shots: s.shots, near: near.sort((a, b) => a.eta - b.eta).slice(0, 8), news: (s.news[o] ?? []).map(q => ({ ...q, by: q.by < 0 ? -1 : id(q.by), who: q.by < 0 ? '' : s.players[q.by].name })), orders: s.orders[o] ?? [], pacts: (s.pacts ?? []).filter(p => p.a === o || p.b === o).map(p => ({ a: 0, b: id(p.a === o ? p.b : p.a), end: p.end ? f1(p.end) : undefined })), asks: { in: (s.asks ?? []).filter(a => a.to === o).map(a => id(a.from)), out: (s.asks ?? []).filter(a => a.from === o).map(a => id(a.to)) } };
 }
 export type Peek = ReturnType<typeof peek>;
 /** 받은 것을 화면과 규칙 계산이 쓰는 상태로 되돌린다 */
 export function unpack(w: World, v: Peek): State {
-  const s: State = { t: v.t, seed: 1, owner: Array(w.n).fill(-1), troops: Array(w.n).fill(0), cut: Array(w.n).fill(false), players: v.players.map(p => ({ ...p, stop: 0, main: 0, each: 0, crop: 0, think: 0 }) as unknown as Player), armies: v.armies as Army[], next: 1, winner: v.winner, level: v.level, ev: [], dirty: false, bld: Array(w.n).fill(0), ready: Array(w.n).fill(0), worn: {}, lent: {}, towers: [], camps: [], ports: [], fields: [], miss: v.miss ?? [], cool: v.cool ?? {}, shots: v.shots as [number, number][] };
+  const s: State = { t: v.t, seed: 1, owner: Array(w.n).fill(-1), troops: Array(w.n).fill(0), cut: Array(w.n).fill(false), players: v.players.map(p => ({ ...p, stop: 0, main: 0, each: 0, crop: 0, think: 0 }) as unknown as Player), armies: v.armies as Army[], next: 1, winner: v.winner, level: v.level, pacts: v.pacts ?? [], ev: [], dirty: false, bld: Array(w.n).fill(0), ready: Array(w.n).fill(0), worn: {}, lent: {}, towers: [], camps: [], ports: [], fields: [], miss: v.miss ?? [], cool: v.cool ?? {}, shots: v.shots as [number, number][] };
   for (let i = 0; i < w.n; i++) { const c = v.own.charCodeAt(i); if (c === 46) s.troops[i] = parseInt(v.wild[i], 36) || 0; else { s.cut[i] = c < 97; s.owner[i] = c < 97 ? c - 65 : c - 97; } }
   for (const [i, n] of v.mil) s.troops[i] = n; for (const [i, h] of v.worn) s.worn[i] = h; for (const [i, b, r] of v.blds) { s.bld[i] = b; s.ready[i] = r; if (r <= v.t && s.owner[i] >= 0) { if (b === 3) s.towers.push(i); else if (!s.cut[i]) { if (b === 1) s.camps.push(i); if (b === 8) s.ports.push(i); if (b > 8) s.fields.push(i); } } } return s;
 }
 /** 떠난 사람의 나라는 사라지고, 땅은 주인 없는 땅으로 돌아간다 */
 export function leave(w: World, s: Online, o: number) {
-  const p = s.players[o]; for (let i = 0; i < w.n; i++) if (s.owner[i] === o) { s.owner[i] = -1; s.bld[i] = 0; s.ready[i] = 0; s.troops[i] = Math.round((RULES.wild[0] + RULES.wild[1]) / 2 * (w.t[i] === 4 ? RULES.dry : RULES.guard[w.t[i]]) * (w.city[i] ? 2 : 1)); delete s.worn[i]; delete s.lent[i]; delete s.cool[i]; }
+  lone(s, o); const p = s.players[o]; for (let i = 0; i < w.n; i++) if (s.owner[i] === o) { s.owner[i] = -1; s.bld[i] = 0; s.ready[i] = 0; s.troops[i] = Math.round((RULES.wild[0] + RULES.wild[1]) / 2 * (w.t[i] === 4 ? RULES.dry : RULES.guard[w.t[i]]) * (w.city[i] ? 2 : 1)); delete s.worn[i]; delete s.lent[i]; delete s.cool[i]; }
   s.armies = s.armies.filter(a => a.o !== o); s.miss = s.miss.filter(m => m.o !== o); p.kind = 'ai'; p.alive = false; p.capital = -1; p.pool = 0; p.lands = 0; p.up = 0; delete s.orders[o]; delete s.news[o]; s.dirty = true; tally(w, s);
 }
 /** 저장할 때 소수점을 줄여 크기를 아낀다 */

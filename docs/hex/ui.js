@@ -1,4 +1,4 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
@@ -69,6 +69,13 @@ function render(now) {
                 const [x, y] = pt(p.capital, 16 * Math.min(1.7, Math.max(1, 1.15 / cam.z)));
                 if (on(x, y))
                     star(x, y - 9, Math.max(7, Math.min(13, r * .2)));
+                if (on(x, y) && friend(S, 0, p.id)) {
+                    font(13);
+                    const a = g.measureText('동맹').width;
+                    pill(x, y - 30, a + 8, 20, '#1d6b4f');
+                    g.fillStyle = '#fff';
+                    g.fillText('동맹', x, y - 29);
+                }
             }
         if (r > 8)
             for (const i of S.camps)
@@ -309,9 +316,9 @@ function take(r, first = false) {
     }
     else
         for (const n of fresh.slice(-3))
-            say(tale(n), 'hit lost crack fall fail stay boom'.includes(n.k) ? 'b' : 'g');
-    if (!first && fresh.some(n => 'hit lost crack fall boom'.includes(n.k)))
-        ring(tale(fresh.find(n => 'hit lost crack fall boom'.includes(n.k))));
+            say(tale(n), 'hit lost crack fall fail stay boom nope bye apart'.includes(n.k) ? 'b' : 'g');
+    if (!first && fresh.some(n => 'hit lost crack fall boom ask bye apart'.includes(n.k)))
+        ring(tale(fresh.find(n => 'hit lost crack fall boom ask bye apart'.includes(n.k))));
     look();
     dirty = true;
     if (v.winner >= 0) {
@@ -322,7 +329,7 @@ function take(r, first = false) {
         over();
     board();
 }
-function tale(n) { const at = n.at >= 0 ? w.place(n.at) : '', who = esc(n.who || '모르는 나라'); return { hit: `${who}, ${at} 공격 중!`, lost: `${who}에게 ${at}${n.n > 1 ? ` 등 ${n.n}칸을` : ' 땅을'} 뺏겼어`, gain: `${who}의 땅 ${n.n}칸을 뺏었어`, crack: `${at} 성벽이 무너졌어!`, break: '적의 성벽을 부쉈어', fall: `성채를 ${who}에게 뺏겼어! 모아둔 자원의 절반도 잃었어 (${at})`, took: `${who}의 성채를 뺏고 자원 절반을 가져왔어!`, cap: `성채를 옮겼어 (${at})`, dead: `${who}, 멸망`, win: `${who}의 승리로 끝났어`, boom: `${who}의 미사일이 ${at}에 떨어졌어!`, bang: `미사일이 ${at}에 떨어졌어`, era: `${ERAS[n.b ?? 0]} 시대가 됐어! ${NEWS[n.b ?? 0]}`, rise: `${who}, ${ERAS[n.b ?? 0]} 시대로 갔어`, built: `예약한 ${BUILD[n.b ?? 0]}, ${at}에 짓기 시작했어`, sent: `예약한 부대가 떠났어 (${at})`, stay: `예약한 부대가 못 떠났어 (${at})`, fail: `${at}에 예약한 ${BUILD[n.b ?? 0]}, 지을 수 없게 됐어` }[n.k] ?? ''; }
+function tale(n) { const at = n.at >= 0 ? w.place(n.at) : '', who = esc(n.who || '모르는 나라'); return { hit: `${who}, ${at} 공격 중!`, lost: `${who}에게 ${at}${n.n > 1 ? ` 등 ${n.n}칸을` : ' 땅을'} 뺏겼어`, gain: `${who}의 땅 ${n.n}칸을 뺏었어`, crack: `${at} 성벽이 무너졌어!`, break: '적의 성벽을 부쉈어', fall: `성채를 ${who}에게 뺏겼어! 모아둔 자원의 절반도 잃었어 (${at})`, took: `${who}의 성채를 뺏고 자원 절반을 가져왔어!`, cap: `성채를 옮겼어 (${at})`, dead: `${who}, 멸망`, win: `${who}의 승리로 끝났어`, boom: `${who}의 미사일이 ${at}에 떨어졌어!`, bang: `미사일이 ${at}에 떨어졌어`, era: `${ERAS[n.b ?? 0]} 시대가 됐어! ${NEWS[n.b ?? 0]}`, rise: `${who}, ${ERAS[n.b ?? 0]} 시대로 갔어`, built: `예약한 ${BUILD[n.b ?? 0]}, ${at}에 짓기 시작했어`, sent: `예약한 부대가 떠났어 (${at})`, stay: `예약한 부대가 못 떠났어 (${at})`, fail: `${at}에 예약한 ${BUILD[n.b ?? 0]}, 지을 수 없게 됐어`, ask: `${who}, 동맹을 신청했어`, ally: `${who}, 이제 동맹이야! 서로 못 치고, 서로 땅을 지나갈 수 있어`, nope: `${who}, 동맹 신청을 거절했어`, bye: `${who}, 동맹을 깼어! ${wait(RULES.pact[1])} 뒤에 끝나`, apart: `${who}, 동맹이 끝났어. 이제 서로 공격할 수 있어` }[n.k] ?? ''; }
 /** 다른 창을 보고 있을 때 알린다 */
 function ring(t) { if (!document.hidden)
     return; document.title = '⚔ ' + t; try {
@@ -351,7 +358,7 @@ function glide(dt) { if (!S || !net)
     if (a.fight || a.held || to === undefined)
         continue;
     const o = S.owner[to], q = a.p + d / stride(w, S, a);
-    a.p = o === a.o || o < 0 && S.troops[to] < 1 ? Math.min(.99, q) : Math.min(Math.max(a.p, a.air ? .95 : .45), q);
+    a.p = o === a.o || friend(S, a.o, o) || o < 0 && S.troops[to] < 1 ? Math.min(.99, q) : Math.min(Math.max(a.p, a.air ? .95 : .45), q);
 } }
 function out() { net = null; room = null; document.body.classList.remove('live'); title(); lobbyView(); }
 /** 온라인 첫 화면: 로그인, 판 목록, 대기실 */
@@ -503,11 +510,14 @@ function board() {
         castle();
     const l = S.players.filter(q => q.alive).sort((a, b) => b.lands - a.lands);
     put('rankT', `나라 순위 · ${net ? wait(S.t) + '째' : clock(S.t)}`);
-    put('rankL', l.filter((q, k) => k < (small() ? 6 : 9) || !q.id).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}${guarded(S, q.id) ? ', 보호 중' : ''}</small></span><b>${q.lands}</b></li>`).join('') + (guarded(S, 0) ? `<li class="note">${wait(S.players[0].safe - S.t)} 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
+    put('rankL', l.filter((q, k) => k < (small() ? 6 : 9) || !q.id).map(q => `<li><i style="background:${COL[q.id]}"></i><span>${q.id ? esc(q.name) : `<b>${esc(q.name)}</b>`} <small>${ERAS[q.era]}${guarded(S, q.id) ? ', 보호 중' : ''}${pact(S, 0, q.id) ? pact(S, 0, q.id).end ? `, 동맹 ${wait(Math.max(0, pact(S, 0, q.id).end - S.t))} 뒤 끝나` : ', 동맹' : ''}</small></span><b>${q.lands}</b></li>`).join('') + (guarded(S, 0) ? `<li class="note">${wait(S.players[0].safe - S.t)} 동안 아무도 못 쳐들어와. 먼저 공격하면 바로 풀려</li>` : '') + (net?.till && S.winner < 0 ? `<li class="note">${left(net.till - net.now)} 뒤에 끝나. 그때 땅이 제일 많으면 이겨</li>` : ''));
     const st = S.towers.filter(i => S.owner[i] === 0).sort((a, b) => S.troops[b] - S.troops[a]).slice(0, 12), ar = S.armies.filter(a => a.o === 0 && a.n >= 1).sort((a, b) => b.n - a.n).slice(0, 12);
     put('mineL', (ar.map(a => `<button data-m="${a.id}" aria-pressed="${selArmy === a.id}">${ico('flag')}<span>${w.place(a.path[a.path.length - 1])}</span><b>${num(a.n)}</b><small>${a.fight || a.held ? S.worn[a.path[a.i + 1]] !== undefined ? '성벽 부수는 중' : '전투 중' : a.back ? `돌아오는 중, ${wait(eta(a))} 남음` : idle(a) ? '머무는 중' : `${wait(eta(a))} 뒤 도착`}</small></button>`).join('') + st.map(i => `<button data-c="${i}" aria-pressed="${sel === i}">${ico('tower')}<span>${w.place(i)} 수비탑</span><b>${num(S.troops[i])}</b>${S.cut[i] ? '<small>고립</small>' : ''}</button>`).join('')) + plans().map(q => `<button data-x="${q.id}" aria-label="예약 취소">${ico('clock')}<span>예약 · ${q.k === 'build' ? BUILD[q.b] : `부대 ${Math.round(q.q * 100)}%`}</span><b>✕</b><small>${w.place(q.c)} · ${q.k === 'build' ? '차례가 오면' : wait(q.at - S.t) + ' 뒤'}</small></button>`).join('') || '<p class="note">나가 있는 부대가 없어</p>');
     put('nearL', (net?.view.near ?? []).map(q => `<button data-c="${q.at}"><span>${esc(S.players[q.by].name || '모르는 나라')} <b>${num(q.n)}명</b></span><small>${w.place(q.at)}까지 ${wait(q.eta)}</small></button>`).join(''));
     $('near').hidden = !net?.view.near.length;
+    const q = net?.view.asks;
+    put('asksL', (q?.in ?? []).map(i => `<div><span><b>${esc(S.players[i].name)}</b>, 동맹을 신청했어</span><button class="bar go" data-al="ally:${i}"><span>받기</span></button><button class="bar" data-al="deny:${i}"><span>거절</span></button></div>`).join('') + (q?.out ?? []).map(i => `<div><span><b>${esc(S.players[i].name)}</b>의 답을 기다리는 중</span><button class="bar" data-al="deny:${i}"><span>신청 취소</span></button></div>`).join(''));
+    $('asks').hidden = !q || !q.in.length && !q.out.length;
     put('mineN', ar.length ? `부대 ${ar.length}` : '부대');
     put('pause', running ? ico('pause') + '<span>멈춤</span>' : ico('play') + '<span>계속</span>');
     $('pause').classList.toggle('onp', !running);
@@ -537,6 +547,9 @@ function castle() {
 function speed(n) { const [k, u] = !net ? [1, '초'] : [3600, '시간'], v = n * k / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v.toFixed(1)}/${u}`; }
 const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 탑 3칸 안에 지어봐', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와', '바다 건너로 배를 보내는 곳이야. 밝은 칸에 지을 수 있어. 항구끼리는 이어진 땅으로 쳐', '20칸 안이면 산이든 바다든 넘어서 병력을 떨어뜨려', '30칸 안을 때려. 맞은 칸 건물이 부서지고 그 칸과 옆 칸 병력이 줄어'];
 const cost2 = (c) => c.map((n, k) => n ? `${GOODS[k]} ${num(n)}` : '').filter(q => q).join(', ');
+/** 남의 땅을 골랐을 때 힌트에 붙는 동맹 단추 */
+function bond(o) { if (!S || !net || o <= 0)
+    return ''; const p = pact(S, 0, o), q = net.view.asks, b = (k, t) => `<button data-al="${k}:${o}">${t}</button>`, nm = `<b>${esc(S.players[o].name)}</b> 땅`; return `<br>${nm} ${p ? p.end ? `· 동맹이 ${wait(Math.max(0, p.end - S.t))} 뒤에 끝나` : `· 동맹 ${b('part', '동맹 깨기')}` : q.in.includes(o) ? b('ally', '동맹 신청 받기') : q.out.includes(o) ? b('deny', '신청 취소') : b('ally', '동맹 신청')}`; }
 function dockView() {
     if (!S)
         return;
@@ -567,14 +580,16 @@ function dockView() {
     else if (menu)
         h = `무엇을 지을까? 짓는 중 <b>${working(S, 0)}/${crew(p)}</b> · 더 누르면 예약돼`;
     else if (lines.length && src < 1)
-        h = `보낼 병력이 없어${a ? '' : '. 나가 있는 부대를 누르면 그 부대를 움직일 수 있어'}`;
+        h = `보낼 병력이 없어${a ? '' : '. 나가 있는 부대를 누르면 그 부대를 움직일 수 있어'}${bond(S.owner[lines[0][lines[0].length - 1]])}`;
+    else if (eye > 0 && !lines.length)
+        h = bond(eye).slice(4);
     else if (lines.length > 1) {
         const f = lines.map(l => ({ l, q: forecast(w, S, 0, l, src, i => seen.has(i)) })), bad = f.filter(x => x.q.stop > 0);
         h = `<b>${lines.length}곳으로 ${num(src)}명씩</b> · 제일 먼 곳 약 ${wait(Math.max(...f.map(x => x.q.t)))}${bad.length ? `<br><em>${bad.slice(0, 2).map(x => w.place(x.l[x.l.length - 1])).join(', ')}${bad.length > 2 ? ` 등 ${bad.length}곳` : ''}에서는 전멸할 것 같아</em>` : ''}<br><small>같은 곳을 다시 누르면 빠져</small>`;
     }
     else if (path) {
         const q = forecast(w, S, 0, path, src, i => seen.has(i)), e = path[path.length - 1], mine = S.owner[e] === 0;
-        h = `<b>${num(src)}명</b> ${hop(w, S, 0, path) ? w.far(path[0], path[1]) : path.length - 1}칸${hop(w, S, 0, path) ? '(비행기로)' : path.some(i => i >= w.n) ? '(배로)' : ''} · ${q.safe ? '<em>새로 들어와서 보호받는 나라야. 지금은 못 들어가</em>' : q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${q.safe ? '' : mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : ', 거기 머물러'}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
+        h = `<b>${num(src)}명</b> ${hop(w, S, 0, path) ? w.far(path[0], path[1]) : path.length - 1}칸${hop(w, S, 0, path) ? '(비행기로)' : path.some(i => i >= w.n) ? '(배로)' : ''} · ${q.safe ? '<em>새로 들어와서 보호받는 나라야. 지금은 못 들어가</em>' : q.stop > 0 ? `<em>${q.stop}번째 칸에서 전멸할 것 같아</em>` : `약 ${wait(q.t)} · 도착하면 약 <b>${num(q.left)}명</b> 남아`}${q.safe || q.stop > 0 ? '' : mine && S.bld[e] === 3 ? '. 탑에 들어가' : mine && isBase(S, 0, e) ? '. 나라 병력에 합쳐져' : friend(S, 0, S.owner[e]) ? ', 동맹 땅에 머물러' : ', 거기 머물러'}${bond(S.owner[e])}${way && !draw ? '<br><small>다른 곳도 누르면 똑같이 나눠서 보내</small>' : ''}`;
     }
     else if (a)
         h = `<b>${w.place(here(a))}</b> 부대 <b>${num(a.n)}명</b> · ${a.fight || a.held ? '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '이 칸과 옆 6칸을 지켜' : '이동 중'}<br><small>갈 곳을 누르면 움직여. 비율을 낮추면 일부만 보내</small>`;
@@ -610,7 +625,7 @@ function dockView() {
     show('toCit', calm && !way && !a && sel === p.capital);
     show('kinds', !calm && !(mode2 && small()));
     document.body.classList.toggle('building', !calm);
-    show('none', !calm || shoot || hopFrom >= 0 || sel >= 0 || !!a || !!way);
+    show('none', !calm || shoot || hopFrom >= 0 || sel >= 0 || !!a || !!way || eye > 0);
     document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k], have = count(S, 0, k), most = RULES.max[k][p.era], done = !no && have >= most, em = q.querySelector('em'), ct = no ? '' : `${have}/${most}`; if (em.textContent !== ct)
         em.textContent = ct; q.classList.toggle('done', done); const cs = no ? ERAS[RULES.need[k]] + '부터' : done ? '꽉 참' : m.map((n, g) => n ? k > 8 ? `<span class="g${g}">${n < 1000 ? n : (n / 1000).toFixed(1).replace('.0', '') + '천'}</span>` : `<span class="g${g}"><i></i><u>${brief(n)}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
         sm.dataset.h = cs;
@@ -623,7 +638,9 @@ function dockView() {
 const cost = (c) => { const l = w.adj[c].filter(j => S.owner[j] !== S.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, hold(w, S, c) * Math.min(...a.map(j => guard(w, S, c, j))))); };
 /** 한 번에 보낼 곳마다의 길. 처음 칸은 모두 막사나 수도, 또는 고른 부대가 있는 칸 */
 let ways = [];
-const clear = () => { late = false; sel = selArmy = -1; draw = null; ways = []; mode2 = 0; menu = false; hopFrom = fireFrom = -1; };
+/** 갈 길이 없는 남의 땅을 눌렀을 때 그 나라. 동맹은 신청할 수 있게 */
+let eye = -1;
+const clear = () => { late = false; eye = -1; sel = selArmy = -1; draw = null; ways = []; mode2 = 0; menu = false; hopFrom = fireFrom = -1; };
 /** 그 칸에 고른 건물을 짓는다 */
 function place(c, quiet = false) { if (!S || c < 0 || !mode2)
     return; if (net) {
@@ -764,7 +781,7 @@ function extend(to) { if (!draw || to < 0 || w.t[to] === 2)
         else
             draw.push(i);
     } }
-const fast = (a, b, skip = -1) => route(w, a, b, i => i !== skip, i => { const o = seen.has(i) ? S.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 ? .6 + S.troops[i] * .03 + (S.bld[i] === 4 ? 8 : 0) : 0; }, i => isPort(S, 0, i)), voyage = (p, to) => { const v = [...w.sail[p]].sort((a, b) => Math.hypot(w.x[a] - w.x[to], w.y[a] - w.y[to]) - Math.hypot(w.x[b] - w.x[to], w.y[b] - w.y[to]))[0], q = v === undefined ? null : fast(v, to, p); return q && [p, ...q]; };
+const fast = (a, b, skip = -1) => route(w, a, b, i => i !== skip, i => { const o = seen.has(i) ? S.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 && !friend(S, 0, o) ? .6 + S.troops[i] * .03 + (S.bld[i] === 4 ? 8 : 0) : 0; }, i => isPort(S, 0, i)), voyage = (p, to) => { const v = [...w.sail[p]].sort((a, b) => Math.hypot(w.x[a] - w.x[to], w.y[a] - w.y[to]) - Math.hypot(w.x[b] - w.x[to], w.y[b] - w.y[to]))[0], q = v === undefined ? null : fast(v, to, p); return q && [p, ...q]; };
 /** 길마다 똑같이 나눠서 보낸다. 부대를 골랐으면 그 부대에서, 아니면 나라 병력에서 */
 function go(list) {
     if (!S || !list.length)
@@ -844,14 +861,16 @@ function aim(c) {
     const l = hopFrom >= 0 ? [hopFrom, c] : a ? fast(here(a), c) : reach(c);
     if (!l || l.length < 2) {
         say('그쪽으로 가는 길이 없어', 'b');
+        eye = net && !ways.length ? S.owner[c] : -1;
         return;
     }
+    eye = -1;
     ways.push(l);
     const o = seen.has(c) ? S.owner[c] : -1;
     if (small())
         $('log').textContent = '';
     if (o !== 0)
-        say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · ${guarded(S, o) ? '새로 들어와서 보호받는 중' : `뺏으려면 ${cost(c)}명`}`);
+        say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · ${friend(S, 0, o) ? '동맹이라 그냥 지나가' : guarded(S, o) ? '새로 들어와서 보호받는 중' : `뺏으려면 ${cost(c)}명`}`);
 }
 const pts = new Map();
 let mode = '', from = { x: 0, y: 0 }, moved = 0, gap = 0;
@@ -1049,6 +1068,12 @@ $('back').onclick = () => { if (net) {
 } selArmy = -1; board(); };
 $('fly').onclick = () => { hopFrom = sel; sel = -1; dirty = true; board(); };
 $('fire').onclick = () => { fireFrom = sel; sel = -1; dirty = true; board(); };
+document.addEventListener('click', e => { const d = e.target.closest('[data-al]')?.dataset.al; if (!d || !S || !net)
+    return; const [k, i] = d.split(':'), nm = S.players[+i].name; if (k === 'part' && !confirm(`${nm}, 동맹을 깰까? ${wait(RULES.pact[1])} 뒤에 끝나고, 그때부터 서로 공격할 수 있어. 그때 상대 땅에 있는 부대는 나라 병력으로 돌아와.`))
+    return; const had = net.view.asks.in.includes(+i); order({ k, id: +i }).then(() => { if (!net)
+    return; if (k === 'ally' && !had && net.view.asks.out.includes(+i))
+    say(`${nm}에게 동맹을 신청했어`, 'g'); if (k === 'part' && pact(S, 0, +i)?.end)
+    say(`동맹을 깼어. ${wait(RULES.pact[1])} 뒤에 끝나`); }); clear(); dirty = true; board(); });
 $('go').onclick = () => { go(ways); board(); };
 $('late').onclick = () => { late = true; board(); };
 document.querySelectorAll('#hours button').forEach(b => b.onclick = () => { if (net && ways.length) {
