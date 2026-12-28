@@ -1,4 +1,4 @@
-import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded, owed, choose, reachAir, reachShell } from './engine.js';
+import { RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded, share, owed, choose, reachAir, reachShell } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w, s, dt) { let done = false; for (const p of s.players)
     if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) {
@@ -286,7 +286,7 @@ function trim(w, s, me, q, have) { if (!q)
 } return end ? q.slice(0, end + 1) : null; }
 /** c에서 내 땅을 지나 가장 가까운 want 땅으로 간 뒤, 이어서 몇 칸 더 먹는 길 */
 function spread(w, s, me, c, busy, want, reach, siege = false) {
-    const ok = (v) => s.owner[v] === want && !busy.has(v) && (siege || !walled(s, v) && s.bld[v] !== 3), prev = new Map([[c, -1]]);
+    const ok = (v) => s.owner[v] === want && !busy.has(v) && (siege || !walled(s, v) && s.bld[v] !== 3 && (want < 0 || share(s, v) < s.players[me].pool * .5)), prev = new Map([[c, -1]]);
     let front = [c], hit = -1;
     for (let d = 0; d < reach && hit < 0 && front.length; d++) {
         const nx = [];

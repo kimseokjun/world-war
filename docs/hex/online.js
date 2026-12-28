@@ -1,5 +1,5 @@
 // 온라인 판의 서버 규칙. 데이터베이스와 통신은 모르고, 상태를 앞으로 돌리고 명령을 확인하고 볼 수 있는 것만 골라 준다
-import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, starts, passable, tally, here, split, soon, raiseEra, whyEra, trade, full, ERAS, stride, hop, fire, whyFire, pact, friend, part, choose } from './engine.js';
+import { RULES, newGame, step, send, recall, reroute, build, raze, empty, why, starts, passable, tally, here, split, soon, raiseEra, whyEra, trade, full, ERAS, stride, hop, fire, whyFire, pact, friend, part, choose, cover } from './engine.js';
 export const DT = .1, HUMANS = 10, QUEUE = 20;
 const flies = (w, s, o, p) => Array.isArray(p) && p.length === 2 && p.every(c => cell(w, c)) && hop(w, s, o, p);
 export function open(w, seats, seed, level) { const s = newGame(w, seats, '', seed, level, 0); s.live = true; s.winner = -1; s.ev = []; s.news = {}; s.orders = {}; s.met = {}; s.oid = 1; return s; }
@@ -204,6 +204,13 @@ export function act(w, s, o, m) {
         const e = whyEra(s, o);
         return e || (raiseEra(s, o) ? '' : '지금은 못 올려');
     }
+    if (m.k === 'auto') {
+        if (m.n !== 0 && m.n !== 1)
+            return '잘못된 명령이야';
+        s.players[o].still = !m.n;
+        tally(w, s);
+        return '';
+    }
     if (m.k === 'card') {
         const e = Number.isInteger(m.b) && Number.isInteger(m.n) ? choose(s, o, m.b, m.n) : '없는 카드야';
         if (!e)
@@ -330,7 +337,7 @@ export function peek(w, s, o) {
         if (s.worn[i] !== undefined)
             worn.push([i, Math.round(s.worn[i])]);
     }
-    const players = s.players.map(p => { const mine = p.id === o; return { id: id(p.id), name: p.name, kind: p.kind, alive: p.alive, known: true, capital: p.capital, pool: f1(p.pool), lands: p.lands, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], era: p.era, horse: p.horse, safe: p.safe ? f1(p.safe) : 0, cards: p.cards, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
+    const players = s.players.map(p => { const mine = p.id === o; return { id: id(p.id), name: p.name, kind: p.kind, alive: p.alive, known: true, capital: p.capital, pool: f1(p.pool), lands: p.lands, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], era: p.era, horse: p.horse, safe: p.safe ? f1(p.safe) : 0, cards: p.cards, still: p.still, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
     if (o < 0)
         players.unshift({ ...players[0], id: 0, name: '', alive: false, capital: -1, lands: 0, pool: 0 });
     const armies = s.armies.map(a => ({ id: a.id, o: id(a.o), n: f1(a.n), path: a.o === o ? a.path : a.path.slice(a.i, a.i + 2), i: a.o === o ? a.i : 0, p: f3(a.p), fight: a.fight, held: a.held, back: !!a.back && a.o === o, air: !!a.air }));
@@ -387,6 +394,7 @@ export function unpack(w, v) {
             }
         }
     }
+    cover(w, s);
     return s;
 }
 /** 떠난 사람의 나라는 사라지고, 땅은 주인 없는 땅으로 돌아간다 */
@@ -417,4 +425,4 @@ export function leave(w, s, o) {
     tally(w, s);
 }
 /** 저장할 때 소수점을 줄여 크기를 아낀다 */
-export const pack = (s) => JSON.stringify(s, (_, v) => typeof v === 'number' ? f3(v) : v);
+export const pack = (s) => JSON.stringify({ ...s, cover: undefined }, (_, v) => typeof v === 'number' ? f3(v) : v);

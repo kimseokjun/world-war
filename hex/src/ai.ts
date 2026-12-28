@@ -1,4 +1,4 @@
-import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded, owed, choose, reachAir, reachShell } from './engine.js';
+import { World, State, RULES, rand, route, send, here, forecast, build, why, bases, hold, empty, walled, raiseEra, whyEra, trade, idle, reroute, recall, full as atMax, ports, fields, fire, whyFire, hop, guarded, share, owed, choose, reachAir, reachShell } from './engine.js';
 const EVERY = [5, 3.2, 2.2];
 export function runAI(w: World, s: State, dt: number) { let done = false; for (const p of s.players) if (p.kind === 'ai' && p.alive && (p.think -= dt) <= 0 && !done) { p.think = EVERY[s.level] * (.8 + rand(s) * .4); think(w, s, p.id); done = true; } }
 /** 한 나라가 한 번 생각한다: 막기, 짓기, 빈 땅 먹기, 이웃 치기 */
@@ -67,7 +67,7 @@ function cruise(w: World, s: State, me: number, c: number, busy: Set<number>): n
 function trim(w: World, s: State, me: number, q: number[] | null, have: number): number[] | null { if (!q) return null; let u = 0, end = 0; for (let i = 1; i < q.length; i++) { if (s.owner[q[i]] !== me) { have -= hold(w, s, q[i], undefined, me, u++); if (have < 0) break; end = i; } } return end ? q.slice(0, end + 1) : null; }
 /** c에서 내 땅을 지나 가장 가까운 want 땅으로 간 뒤, 이어서 몇 칸 더 먹는 길 */
 function spread(w: World, s: State, me: number, c: number, busy: Set<number>, want: number, reach: number, siege = false): number[] | null {
-  const ok = (v: number) => s.owner[v] === want && !busy.has(v) && (siege || !walled(s, v) && s.bld[v] !== 3), prev = new Map<number, number>([[c, -1]]); let front = [c], hit = -1;
+  const ok = (v: number) => s.owner[v] === want && !busy.has(v) && (siege || !walled(s, v) && s.bld[v] !== 3 && (want < 0 || share(s, v) < s.players[me].pool * .5)), prev = new Map<number, number>([[c, -1]]); let front = [c], hit = -1;
   for (let d = 0; d < reach && hit < 0 && front.length; d++) { const nx: number[] = []; for (const u of front) for (const v of w.adj[u]) { if (prev.has(v)) continue; if (s.owner[v] === me) { prev.set(v, u); nx.push(v); } else if (ok(v) && (d > 6 || !w.sea.has(w.key(u, v)))) { prev.set(v, u); hit = v; break; } } front = nx; }
   if (hit < 0) return null; const q = [hit]; let k = hit; while ((k = prev.get(k)!) >= 0) q.push(k); q.reverse(); const len = want < 0 ? 9 + Math.floor(rand(s) * 7) : 10;
   for (let i = 1; i < len; i++) { const u = q[q.length - 1], l = w.adj[u].filter(v => ok(v) && !q.includes(v)).map(v => ({ v, k: w.adj[v].filter(j => s.owner[j] === me || q.includes(j)).length - w.cost(u, v) * .8 - (want < 0 ? s.troops[v] * .12 : 0) + (w.horse.has(v) ? 2 : 0) + rand(s) * .8 })); if (!l.length) break; q.push(l.sort((a, b) => b.k - a.k)[0].v); }
