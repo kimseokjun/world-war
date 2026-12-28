@@ -323,7 +323,7 @@ export function peek(w, s, o) {
         const v = s.owner[i];
         own += v < 0 ? '.' : String.fromCharCode((s.cut[i] ? 65 : 97) + id(v));
         wild += v < 0 ? Math.min(35, Math.round(s.troops[i])).toString(36) : '.';
-        if (v >= 0 && s.troops[i] > .01)
+        if (v >= 0 ? s.troops[i] > .01 : Math.abs(s.troops[i] - Math.round(s.troops[i])) > .04 || s.troops[i] > 35)
             mil.push([i, f1(s.troops[i])]);
         if (s.bld[i])
             blds.push([i, s.bld[i], f1(s.ready[i])]);

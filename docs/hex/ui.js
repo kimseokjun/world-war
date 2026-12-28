@@ -1,4 +1,4 @@
-import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact, CARDS, owed, choose, reachAir, reachShell, span as term, MAPS } from './engine.js';
+import { World, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact, CARDS, owed, choose, reachAir, reachShell, span as term, MAPS, toll } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, act, orders } from './online.js';
@@ -116,7 +116,7 @@ function render(now) {
                 g.restore();
                 g.globalAlpha = 1;
             }
-        const pools = new Map(S.players.filter(p => p.alive && p.capital >= 0).map(p => [p.capital, p.pool])), many = (i) => pools.get(i) ?? S.troops[i], by = S.owner.map((_, i) => i).filter(i => (many(i) >= 1 || pools.has(i)) && seen.has(i)).sort((a, b) => +pools.has(b) - +pools.has(a) || +(S.owner[b] >= 0) - +(S.owner[a] >= 0) || S.troops[b] - S.troops[a]);
+        const pools = new Map(S.players.filter(p => p.alive && p.capital >= 0).map(p => [p.capital, p.pool])), wild = toll(S, S.players[0].lands ? 0 : -1), many = (i) => pools.get(i) ?? (S.owner[i] < 0 ? Math.ceil(S.troops[i] * wild - .05) : S.troops[i]), by = S.owner.map((_, i) => i).filter(i => (many(i) >= 1 || pools.has(i)) && seen.has(i)).sort((a, b) => +pools.has(b) - +pools.has(a) || +(S.owner[b] >= 0) - +(S.owner[a] >= 0) || S.troops[b] - S.troops[a]);
         for (const i of by) {
             const n = many(i), own = S.owner[i] >= 0;
             if (!own && r < 20 || own && n < 10 && r < 20 && i !== sel && !pools.has(i))
@@ -688,7 +688,7 @@ function dockView() {
     $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
 /** 옆 칸에서 쳐들어가 뺏을 때 잃는 인원 */
-const cost = (c) => { const l = w.adj[c].filter(j => S.owner[j] !== S.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, hold(w, S, c) * Math.min(...a.map(j => guard(w, S, c, j))))); };
+const cost = (c) => { const l = w.adj[c].filter(j => S.owner[j] !== S.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, (hold(w, S, c, undefined, 0) - .05) * Math.min(...a.map(j => guard(w, S, c, j))))); };
 /** 한 번에 보낼 곳마다의 길. 처음 칸은 모두 막사나 수도, 또는 고른 부대가 있는 칸 */
 let ways = [];
 /** 갈 길이 없는 남의 땅을 눌렀을 때 그 나라. 동맹은 신청할 수 있게 */

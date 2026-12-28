@@ -1,4 +1,4 @@
-import { World, State, Army, MapData, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact, CARDS, owed, choose, reachAir, reachShell, span as term, MAPS } from './engine.js';
+import { World, State, Army, MapData, RULES, newGame, step, send, recall, reroute, route, here, tally, bases, why, price, raze, empty, forecast, share, hold, guard, helper, BUILD, ERAS, GOODS, lack, tough, goalNow, whyEra, raiseEra, trade, mend, idle, isBase, split, soon, crew, working, count, full, ports, isPort, fields, hop, stride, fire, whyFire, guarded, friend, pact, CARDS, owed, choose, reachAir, reachShell, span as term, MAPS, toll } from './engine.js';
 import { View } from './view.js';
 import { runAI } from './ai.js';
 import { unpack, Peek, Cmd, News, Order, Online, act, orders } from './online.js';
@@ -36,7 +36,7 @@ function render(now: number) {
     if (r > 8) for (const i of S.camps) if (S.owner[i] === 0) { const [x, y] = pt(i, 16); if (on(x, y)) flag(x, y, Math.max(9, Math.min(17, r * .26))); }
     for (const a of S.armies) { if (a.o !== 0 && !seen.has(here(a))) continue; const [x, y] = spot(a); if (!on(x, y)) continue; token(a, x, y, r, now); const q = Math.max(26, Math.min(48, r * .6)); box.push([x, y, q, q * .7]); }
     if (r > 9) for (const i of w.horse) { const [x, y] = pt(i), X = x + r * .5, Y = y - r * .36; if (!on(X, Y)) continue; const z = Math.max(8, Math.min(15, r * .24)), f = seen.has(i); g.globalAlpha = f ? 1 : .55; g.beginPath(); g.arc(X, Y, z, 0, 7); g.fillStyle = '#5b3a1c'; g.fill(); g.strokeStyle = '#ffe9b0'; g.lineWidth = 1.5; g.stroke(); g.save(); g.translate(X - z * .72, Y - z * .74); g.scale(z / 16, z / 16); g.fillStyle = '#ffe9b0'; g.fill(HORSE); g.restore(); g.globalAlpha = 1; }
-    const pools = new Map(S.players.filter(p => p.alive && p.capital >= 0).map(p => [p.capital, p.pool])), many = (i: number) => pools.get(i) ?? S!.troops[i], by = S.owner.map((_, i) => i).filter(i => (many(i) >= 1 || pools.has(i)) && seen.has(i)).sort((a, b) => +pools.has(b) - +pools.has(a) || +(S!.owner[b] >= 0) - +(S!.owner[a] >= 0) || S!.troops[b] - S!.troops[a]);
+    const pools = new Map(S.players.filter(p => p.alive && p.capital >= 0).map(p => [p.capital, p.pool])), wild = toll(S, S.players[0].lands ? 0 : -1), many = (i: number) => pools.get(i) ?? (S!.owner[i] < 0 ? Math.ceil(S!.troops[i] * wild - .05) : S!.troops[i]), by = S.owner.map((_, i) => i).filter(i => (many(i) >= 1 || pools.has(i)) && seen.has(i)).sort((a, b) => +pools.has(b) - +pools.has(a) || +(S!.owner[b] >= 0) - +(S!.owner[a] >= 0) || S!.troops[b] - S!.troops[a]);
     for (const i of by) { const n = many(i), own = S.owner[i] >= 0; if (!own && r < 20 || own && n < 10 && r < 20 && i !== sel && !pools.has(i)) continue; const cap = own && S.players[S.owner[i]].capital === i, [x, y] = pt(i, 0), Y = y + (own ? r * (cap ? .7 : .5) : r * .3); if (!on(x, Y)) continue; const f = own ? Math.max(12, Math.min(19, r * .34)) : Math.max(11, Math.min(17, r * .28)); font(f, own ? 700 : 600); const t = num(n), a = g.measureText(t).width + (own ? 14 : 4); if (!fit(x, Y, a, f + 6) && i !== sel) continue; if (own) { pill(x, Y, a, f + 7, S.owner[i] === 0 ? '#a11f0d' : paint('p' + S.owner[i], () => mix(COL[S!.owner[i]], '#000000', .45)), i === sel); g.fillStyle = '#fff'; g.fillText(t, x, Y + 1); } else { g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = '#1d2a1acc'; g.strokeText(t, x, Y); g.fillStyle = '#fff6d8'; g.fillText(t, x, Y); } }
   }
   if (pickAt >= 0 && (pick || !S)) { const [x, y] = pt(pickAt, 16); if (on(x, y)) flag(x, y, Math.max(17, r * .3)); }
@@ -182,7 +182,7 @@ function dockView() {
   $('log').style.bottom = small() ? $('dock').offsetHeight + 26 + 'px' : '';
 }
 /** 옆 칸에서 쳐들어가 뺏을 때 잃는 인원 */
-const cost = (c: number) => { const l = w.adj[c].filter(j => S!.owner[j] !== S!.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, hold(w, S!, c) * Math.min(...a.map(j => guard(w, S!, c, j))))); };
+const cost = (c: number) => { const l = w.adj[c].filter(j => S!.owner[j] !== S!.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, (hold(w, S!, c, undefined, 0) - .05) * Math.min(...a.map(j => guard(w, S!, c, j))))); };
 /** 한 번에 보낼 곳마다의 길. 처음 칸은 모두 막사나 수도, 또는 고른 부대가 있는 칸 */
 let ways: number[][] = [];
 /** 갈 길이 없는 남의 땅을 눌렀을 때 그 나라. 동맹은 신청할 수 있게 */

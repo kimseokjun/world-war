@@ -102,7 +102,7 @@ export function think(w, s, me) {
         if (!turns--)
             break;
         const c = here(a), n = a.n;
-        let q = n >= 10 ? spread(w, s, me, c, busy, -1, 8) : null;
+        let q = n >= 10 ? trim(w, s, me, spread(w, s, me, c, busy, -1, 8), n - 4) : null;
         if (q && left(w, s, me, q, n) >= 3 && reroute(w, s, me, a.id, q)) {
             q.forEach(i => busy.add(i));
             continue;
@@ -125,10 +125,10 @@ export function think(w, s, me) {
     }
     // 4. 빈 땅
     for (let k = 0; k < 3 && free >= 14; k++) {
-        const c = base[Math.floor(rand(s) * base.length)], q = spread(w, s, me, c, busy, -1, 34);
+        const c = base[Math.floor(rand(s) * base.length)], q = trim(w, s, me, spread(w, s, me, c, busy, -1, 34), free * .9 - 5);
         if (!q)
             break;
-        let n = q.reduce((a, i) => a + (mine(i) ? 0 : s.troops[i]), 5);
+        let u = 0, n = q.reduce((a, i) => a + (mine(i) ? 0 : hold(w, s, i, undefined, me, u++)), 5);
         if (n > free)
             break;
         if (left(w, s, me, q, n) < 4) {
@@ -180,7 +180,7 @@ export function think(w, s, me) {
                 let n = 14;
                 for (const i of q)
                     if (i < w.n && !mine(i))
-                        n += 1 + hold(w, s, i) * 1.6;
+                        n += 1 + hold(w, s, i, undefined, me) * 1.6;
                 n = Math.max(n, Math.min(free * .5, p.limit * .12));
                 if (n <= free && left(w, s, me, q, n) > n * .3 && send(w, s, me, q, n)) {
                     free -= n;
@@ -250,7 +250,7 @@ function cruise(w, s, me, c, busy) {
                 const o = s.owner[v];
                 if (o === me || busy.has(v) || guarded(s, o) || walled(s, v) || s.bld[v] === 3)
                     continue;
-                const k = -d * .5 - (o < 0 ? s.troops[v] : hold(w, s, v)) * .6 + (o < 0 ? w.adj[v].filter(j => s.owner[j] < 0).length * 3 : 0) + rand(s) * 14;
+                const k = -d * .5 - hold(w, s, v) * .6 + (o < 0 ? w.adj[v].filter(j => s.owner[j] < 0).length * 3 : 0) + rand(s) * 14;
                 if (k > top) {
                     top = k;
                     best = v;
@@ -274,6 +274,16 @@ function cruise(w, s, me, c, busy) {
     }
     return q;
 }
+/** 병력으로 먹을 수 있는 데까지만 남긴다. 한 칸도 못 먹으면 null */
+function trim(w, s, me, q, have) { if (!q)
+    return null; let u = 0, end = 0; for (let i = 1; i < q.length; i++) {
+    if (s.owner[q[i]] !== me) {
+        have -= hold(w, s, q[i], undefined, me, u++);
+        if (have < 0)
+            break;
+        end = i;
+    }
+} return end ? q.slice(0, end + 1) : null; }
 /** c에서 내 땅을 지나 가장 가까운 want 땅으로 간 뒤, 이어서 몇 칸 더 먹는 길 */
 function spread(w, s, me, c, busy, want, reach, siege = false) {
     const ok = (v) => s.owner[v] === want && !busy.has(v) && (siege || !walled(s, v) && s.bld[v] !== 3), prev = new Map([[c, -1]]);

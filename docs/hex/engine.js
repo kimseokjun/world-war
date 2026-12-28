@@ -5,6 +5,7 @@ export const RULES = {
     river: 1.2, sea: 8, sail: .5, own: .6, foe: 3.5,
     guard: [1, 1.35, 1, 1.15, 1], riverGuard: 1.25, seaGuard: 1.5, capGuard: 1.4, cut: .7,
     hit: .2, bite: 1.5, shot: .08, // 싸움은 1대1로 같이 줄어든다. 초당 줄어드는 인원(맞붙은 인원의 비율, 고정), 성벽 위에서 쏘는 비율
+    toll: [10, .7], // 내 땅이 늘수록 빈 땅에 병력이 더 든다: (1 + 땅/앞)^뒤 배
     wild: [2, 7], // 주인 없는 땅을 지키는 병력(최소, 최대)
     start: 0, base: 150, land: 15, curve: .8, grow: .105, growBase: 15, pause: 30,
     // 나라 병력은 땅마다 똑같이 나뉘어 지킨다. 수도는 capHold만큼 더, 끊긴 땅은 cutHold만큼만
@@ -561,10 +562,12 @@ export function helper(w, s, c) { let b = -1; const R = range(s, s.owner[c]); fo
 export function share(s, c) { const o = s.owner[c]; if (o < 0)
     return 0; const p = s.players[o]; return Math.min(p.pool, p.pool / Math.max(1, p.lands) * (s.cut[c] ? RULES.cutHold : 1) + (p.capital === c ? p.pool * (RULES.capHold + (got(s, o, 5, 1) ? .1 : 0)) : 0)); }
 /** 쳐들어가면 그 칸에서 만날 인원 */
-export function hold(w, s, c, used) {
+/** 나라 o가 빈 땅을 먹을 때 적힌 병력의 몇 배가 드는지. plus는 가는 길에 먼저 먹을 칸 수 */
+export const toll = (s, o, plus = 0) => o < 0 ? 1 : (1 + Math.max(0, s.players[o].lands - 1 + plus) / RULES.toll[0]) ** RULES.toll[1];
+export function hold(w, s, c, used, by = -1, plus = 0) {
     const o = s.owner[c];
     if (o < 0)
-        return s.troops[c];
+        return s.troops[c] * toll(s, by, plus);
     let n = s.troops[c];
     if (!s.lent[c]) {
         const t = walled(s, c) ? helper(w, s, c) : -1;
@@ -757,7 +760,7 @@ export function forecast(w, s, me, q, n, see) {
     const wall = q.findIndex((c, k) => k > 0 && c < w.n && shut(s, me, s.owner[c]));
     if (wall > 0)
         return { t: 0, left: 0, stop: wall, blind: 0, safe: true };
-    let t = 0, m = n, blind = 0;
+    let t = 0, m = n, blind = 0, won = 0;
     const air = hop(w, s, me, q);
     const used = new Set(), guns = s.towers.filter(c => s.owner[c] !== me && !friend(s, me, s.owner[c]) && s.troops[c] >= 1 && (!see || see(c)));
     for (let k = 1; k < q.length; k++) {
@@ -777,7 +780,7 @@ export function forecast(w, s, me, q, n, see) {
         if (o !== me && !friend(s, me, o)) {
             if (!ok)
                 blind++;
-            const g = ok ? hold(w, s, c, used) : (RULES.wild[0] + RULES.wild[1]) / 2, gd = (ok ? guard(w, s, c, q[k - 1], me) : 1) * (air ? RULES.air[2] : 1);
+            const g = ok ? hold(w, s, c, used, me, won++) : (RULES.wild[0] + RULES.wild[1]) / 2, gd = (ok ? guard(w, s, c, q[k - 1], me) : 1) * (air ? RULES.air[2] : 1);
             let f = 0, in2 = g;
             if (ok && walled(s, c)) {
                 f = (s.worn[c] ?? tough(s, c)) / (RULES.chip[0] + m ** RULES.chip[1]) / ram(s, me);
@@ -904,13 +907,13 @@ export function step(w, s, dt) {
     const loss = new Map(), hurt = new Map(), add = (a, n) => loss.set(a, (loss.get(a) ?? 0) + n);
     for (const [c, l] of goal) {
         for (const o of new Set(l.map(a => a.o))) {
-            const mine = l.filter(a => a.o === o), ours = s.owner[c] === o || friend(s, o, s.owner[c]), home = c < w.n && !ours ? s.troops[c] : 0, stay = [...(spot.get(c) ?? []).filter(b => b.o !== o && !friend(s, o, b.o)), ...(!ours ? guards.get(c) ?? [] : [])], D = home + stay.reduce((n, b) => n + b.n, 0), A = mine.reduce((n, a) => n + a.n, 0);
+            const mine = l.filter(a => a.o === o), ours = s.owner[c] === o || friend(s, o, s.owner[c]), k = s.owner[c] < 0 && c < w.n ? toll(s, o) : 1, home = c < w.n && !ours ? s.troops[c] * k : 0, stay = [...(spot.get(c) ?? []).filter(b => b.o !== o && !friend(s, o, b.o)), ...(!ours ? guards.get(c) ?? [] : [])], D = home + stay.reduce((n, b) => n + b.n, 0), A = mine.reduce((n, a) => n + a.n, 0);
             for (const b of stay)
                 b.held = true;
             if (D <= 0)
                 continue;
             const g = mine.reduce((n, a) => n + guard(w, s, c, here(a), o) * (a.air ? RULES.air[2] : 1) * a.n, 0) / A, up = home > 0 && walled(s, c), hit = Math.min((Math.min(A, D) * RULES.hit + RULES.bite) * dt, D, A / g), out = up ? 0 : hit, back = up ? (D * RULES.shot + RULES.bite) * dt : hit * g;
-            hurt.set(c, (hurt.get(c) ?? 0) + out * home / D);
+            hurt.set(c, (hurt.get(c) ?? 0) + out * home / D / k);
             for (const b of stay)
                 add(b, out * b.n / D);
             for (const a of mine)

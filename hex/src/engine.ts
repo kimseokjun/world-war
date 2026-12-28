@@ -5,6 +5,7 @@ export const RULES = {
   river: 1.2, sea: 8, sail: .5, own: .6, foe: 3.5,
   guard: [1, 1.35, 1, 1.15, 1], riverGuard: 1.25, seaGuard: 1.5, capGuard: 1.4, cut: .7,
   hit: .2, bite: 1.5, shot: .08,   // 싸움은 1대1로 같이 줄어든다. 초당 줄어드는 인원(맞붙은 인원의 비율, 고정), 성벽 위에서 쏘는 비율
+  toll: [10, .7],                  // 내 땅이 늘수록 빈 땅에 병력이 더 든다: (1 + 땅/앞)^뒤 배
   wild: [2, 7],                    // 주인 없는 땅을 지키는 병력(최소, 최대)
   start: 0, base: 150, land: 15, curve: .8, grow: .105, growBase: 15, pause: 30,
   // 나라 병력은 땅마다 똑같이 나뉘어 지킨다. 수도는 capHold만큼 더, 끊긴 땅은 cutHold만큼만
@@ -228,8 +229,10 @@ export function helper(w: World, s: State, c: number) { let b = -1; const R = ra
 /** 그 칸이 공격받으면 나라 병력에서 나올 인원 */
 export function share(s: State, c: number) { const o = s.owner[c]; if (o < 0) return 0; const p = s.players[o]; return Math.min(p.pool, p.pool / Math.max(1, p.lands) * (s.cut[c] ? RULES.cutHold : 1) + (p.capital === c ? p.pool * (RULES.capHold + (got(s, o, 5, 1) ? .1 : 0)) : 0)); }
 /** 쳐들어가면 그 칸에서 만날 인원 */
-export function hold(w: World, s: State, c: number, used?: Set<number>) {
-  const o = s.owner[c]; if (o < 0) return s.troops[c]; let n = s.troops[c]; if (!s.lent[c]) { const t = walled(s, c) ? helper(w, s, c) : -1; n += share(s, c) + (t >= 0 ? s.troops[t] * RULES.share : 0); }
+/** 나라 o가 빈 땅을 먹을 때 적힌 병력의 몇 배가 드는지. plus는 가는 길에 먼저 먹을 칸 수 */
+export const toll = (s: State, o: number, plus = 0) => o < 0 ? 1 : (1 + Math.max(0, s.players[o].lands - 1 + plus) / RULES.toll[0]) ** RULES.toll[1];
+export function hold(w: World, s: State, c: number, used?: Set<number>, by = -1, plus = 0) {
+  const o = s.owner[c]; if (o < 0) return s.troops[c] * toll(s, by, plus); let n = s.troops[c]; if (!s.lent[c]) { const t = walled(s, c) ? helper(w, s, c) : -1; n += share(s, c) + (t >= 0 ? s.troops[t] * RULES.share : 0); }
   for (const a of s.armies) if (a.o !== o && idle(a) && here(a) === c && friend(s, o, a.o) && !used?.has(a.id)) { n += a.n; used?.add(a.id); } else if (a.o === o && idle(a) && !used?.has(a.id) && (here(a) === c || beside(w, here(a), c))) { n += a.n; used?.add(a.id); } return n;
 }
 /** 머무는 부대가 지켜주는 옆 칸인가(바다 건너는 아니다) */
@@ -269,11 +272,11 @@ const spell = (n: number, m: number) => { let t = 0, d = m; for (; d > .01 && t 
 /** 이 길을 n명이 갈 때 걸리는 시간, 남는 병력, 전멸하는 자리(없으면 -1). 성벽 부수는 시간과 화살까지 센다. see가 거짓인 칸은 모르는 땅으로 친다 */
 export function forecast(w: World, s: State, me: number, q: number[], n: number, see?: (i: number) => boolean) {
   const wall = q.findIndex((c, k) => k > 0 && c < w.n && shut(s, me, s.owner[c])); if (wall > 0) return { t: 0, left: 0, stop: wall, blind: 0, safe: true };
-  let t = 0, m = n, blind = 0; const air = hop(w, s, me, q); const used = new Set<number>(), guns = s.towers.filter(c => s.owner[c] !== me && !friend(s, me, s.owner[c]) && s.troops[c] >= 1 && (!see || see(c)));
+  let t = 0, m = n, blind = 0, won = 0; const air = hop(w, s, me, q); const used = new Set<number>(), guns = s.towers.filter(c => s.owner[c] !== me && !friend(s, me, s.owner[c]) && s.troops[c] >= 1 && (!see || see(c)));
   for (let k = 1; k < q.length; k++) {
     const c = q[k]; if (c >= w.n) { const d = leg(w, s, me, q[k - 1], c); for (const g of guns) if ((w.wide(g).get(q[k - 1]) ?? 9) <= range(s, s.owner[g])) m -= (RULES.arrow[0] + Math.min(s.troops[g], RULES.arrow[2]) * RULES.arrow[1]) * bow(s, g) * d; t += d; if (m < 1) return { t, left: 0, stop: k, blind }; continue; }
     const ok = !see || see(c), o = ok ? s.owner[c] : -1; let d = air ? w.far(q[0], c) * RULES.air[1] : leg(w, s, me, q[k - 1], c, o);
-    if (o !== me && !friend(s, me, o)) { if (!ok) blind++; const g = ok ? hold(w, s, c, used) : (RULES.wild[0] + RULES.wild[1]) / 2, gd = (ok ? guard(w, s, c, q[k - 1], me) : 1) * (air ? RULES.air[2] : 1); let f = 0, in2 = g; if (ok && walled(s, c)) { f = (s.worn[c] ?? tough(s, c)) / (RULES.chip[0] + m ** RULES.chip[1]) / ram(s, me); m -= (g * RULES.shot + RULES.bite) * f; in2 = s.troops[c] + share(s, c); if (m < 1) return { t: t + f, left: 0, stop: k, blind }; } if (in2 > 0) { f += spell(m, in2); m = after(m, in2, gd); } d += f; if (o >= 0) m -= Math.max(0, 1 - g * gd); }
+    if (o !== me && !friend(s, me, o)) { if (!ok) blind++; const g = ok ? hold(w, s, c, used, me, won++) : (RULES.wild[0] + RULES.wild[1]) / 2, gd = (ok ? guard(w, s, c, q[k - 1], me) : 1) * (air ? RULES.air[2] : 1); let f = 0, in2 = g; if (ok && walled(s, c)) { f = (s.worn[c] ?? tough(s, c)) / (RULES.chip[0] + m ** RULES.chip[1]) / ram(s, me); m -= (g * RULES.shot + RULES.bite) * f; in2 = s.troops[c] + share(s, c); if (m < 1) return { t: t + f, left: 0, stop: k, blind }; } if (in2 > 0) { f += spell(m, in2); m = after(m, in2, gd); } d += f; if (o >= 0) m -= Math.max(0, 1 - g * gd); }
     for (const g of guns) if ((w.wide(g).get(air ? c : q[k - 1]) ?? 9) <= range(s, s.owner[g])) m -= (RULES.arrow[0] + Math.min(s.troops[g], RULES.arrow[2]) * RULES.arrow[1]) * bow(s, g) * (air ? d * .4 : d);
     t += d; if (m < 1) return { t, left: 0, stop: k, blind };
   } return { t, left: m, stop: -1, blind };
@@ -295,9 +298,9 @@ export function step(w: World, s: State, dt: number) {
   const loss = new Map<Army, number>(), hurt = new Map<number, number>(), add = (a: Army, n: number) => loss.set(a, (loss.get(a) ?? 0) + n);
   for (const [c, l] of goal) {
     for (const o of new Set(l.map(a => a.o))) {
-      const mine = l.filter(a => a.o === o), ours = s.owner[c] === o || friend(s, o, s.owner[c]), home = c < w.n && !ours ? s.troops[c] : 0, stay = [...(spot.get(c) ?? []).filter(b => b.o !== o && !friend(s, o, b.o)), ...(!ours ? guards.get(c) ?? [] : [])], D = home + stay.reduce((n, b) => n + b.n, 0), A = mine.reduce((n, a) => n + a.n, 0); for (const b of stay) b.held = true; if (D <= 0) continue;
+      const mine = l.filter(a => a.o === o), ours = s.owner[c] === o || friend(s, o, s.owner[c]), k = s.owner[c] < 0 && c < w.n ? toll(s, o) : 1, home = c < w.n && !ours ? s.troops[c] * k : 0, stay = [...(spot.get(c) ?? []).filter(b => b.o !== o && !friend(s, o, b.o)), ...(!ours ? guards.get(c) ?? [] : [])], D = home + stay.reduce((n, b) => n + b.n, 0), A = mine.reduce((n, a) => n + a.n, 0); for (const b of stay) b.held = true; if (D <= 0) continue;
       const g = mine.reduce((n, a) => n + guard(w, s, c, here(a), o) * (a.air ? RULES.air[2] : 1) * a.n, 0) / A, up = home > 0 && walled(s, c), hit = Math.min((Math.min(A, D) * RULES.hit + RULES.bite) * dt, D, A / g), out = up ? 0 : hit, back = up ? (D * RULES.shot + RULES.bite) * dt : hit * g;
-      hurt.set(c, (hurt.get(c) ?? 0) + out * home / D); for (const b of stay) add(b, out * b.n / D); for (const a of mine) add(a, back * a.n / A);
+      hurt.set(c, (hurt.get(c) ?? 0) + out * home / D / k); for (const b of stay) add(b, out * b.n / D); for (const a of mine) add(a, back * a.n / A);
     }
   }
   for (const [c, n] of hurt) if (c < w.n) s.troops[c] = s.troops[c] - n < .01 ? 0 : s.troops[c] - n; for (const [a, n] of loss) a.n -= n;
