@@ -591,7 +591,7 @@ function board() {
     if (!S)
         return;
     tags.clear();
-    const p = S.players[0], full = p.total >= p.limit * .995, ct = (i, c, n, sp, t) => `<button class="ct" data-t="${t}" aria-label="${t}">${ico(i, c)}<b>${brief(n)}</b><small>${small() ? sp.replace('시간', '시') : sp}</small></button>`, res = (k) => ct(['wood', 'stone', 'gold'][k], 'g' + k, p.res[k], speed(p.inc[k] / RULES.hour), `${GOODS[k]} ${num(p.res[k])}개, ${per(p.inc[k] / RULES.hour)} 늘어`);
+    const p = S.players[0], full = p.total >= p.limit * .995, ct = (i, c, n, sp, t) => `<button class="ct" data-t="${t}" aria-label="${t}">${ico(i, c)}<b>${brief(n)}</b><small>${sp}</small></button>`, res = (k) => ct(['wood', 'stone', 'gold'][k], 'g' + k, p.res[k], speed(p.inc[k] / RULES.hour), `${GOODS[k]} ${num(p.res[k])}개, ${per(p.inc[k] / RULES.hour)} 늘어`);
     put('stL', ct('troop', 'tr', p.pool, full ? '꽉 참' : speed(p.rate / 60), `보낼 수 있는 병력 ${num(p.pool)}명${full ? '. 전체 병력이 최대라서 지금은 안 늘어' : `, ${per(p.rate / 60)} 늘어`}`));
     put('stR', res(0) + res(1) + (p.era < RULES.coin ? '' : res(2)));
     put('tagL', `전체 병력 <b>${brief(p.total)}/${brief(p.limit)}</b>`);
@@ -658,8 +658,8 @@ function castle() {
         q.disabled = m < lot;
     }
 }
-/** 게임 시간 1초에 n씩 느는 것을 실제 시간으로. 혼자 할 때는 초, 하루 판은 분, 1~2주 판은 시간 단위 */
-function speed(n) { const [k, u] = !net ? [1, '초'] : [3600, '시간'], v = n * k / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v.toFixed(1)}/${u}`; }
+/** 게임 시간 1초에 n씩 느는 것을 실제 1초에 얼마인지로. 온라인은 느려서 소수로 나온다 */
+function speed(n) { const v = n / (net ? net.speed : 1); return `+${v >= 10 || v === 0 ? num(v) : v >= 1 ? v.toFixed(1) : +v.toPrecision(2)}/초`; }
 const INFO = ['', '나라 병력이 더 빨리 늘고, 부대가 여기서도 출발해. 둘레 3칸을 나라 병력이 지켜', '병력이 더 많이, 빨리 나와. 평지는 땅 8칸 몫, 숲 6, 언덕 5, 사막 3', '병력을 넣으면 3칸 안의 적을 화살로 쏴', '적이 부술 때까지 못 지나가고, 그동안 안쪽은 안 다쳐. 둘레 2칸을 나라 병력이 지켜', '금이 #씩 더 나와', '목재가 #씩 더 나와', '석재가 #씩 더 나와', '바다 건너로 배를 보내는 곳이야. 밝은 칸에 지을 수 있어. 항구끼리는 이어진 땅으로 쳐', '20칸 안이면 산이든 바다든 넘어서 병력을 떨어뜨려', '30칸 안을 때려. 맞은 칸 건물이 부서지고 그 칸과 옆 칸 병력이 줄어'];
 const cost2 = (c) => c.map((n, k) => n ? `${GOODS[k]} ${num(n)}` : '').filter(q => q).join(', ');
 /** 남의 땅을 골랐을 때 힌트에 붙는 동맹 단추 */
