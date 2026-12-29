@@ -119,7 +119,7 @@ function render(now) {
         const pools = new Map(S.players.filter(p => p.alive && p.capital >= 0).map(p => [p.capital, p.pool])), wild = toll(S, S.players[0].lands ? 0 : -1), foe = (i) => S.owner[i] > 0 && !pools.has(i) && !friend(S, 0, S.owner[i]), many = (i) => pools.get(i) ?? (foe(i) ? toBreak(i) : S.owner[i] < 0 ? Math.ceil(S.troops[i] * wild - .05) : S.troops[i]), by = S.owner.map((_, i) => i).filter(i => (many(i) >= 1 || pools.has(i)) && seen.has(i)).sort((a, b) => +pools.has(b) - +pools.has(a) || +(S.owner[b] >= 0) - +(S.owner[a] >= 0) || S.troops[b] - S.troops[a]);
         for (const i of by) {
             const n = many(i), own = S.owner[i] >= 0 && (!foe(i) || S.troops[i] >= 1);
-            if (!own && r < 20 || own && n < 10 && r < 20 && i !== sel && !pools.has(i))
+            if (!own && r < 20 || own && n < 10 * RULES.unit && r < 20 && i !== sel && !pools.has(i))
                 continue;
             const cap = own && S.players[S.owner[i]].capital === i, [x, y] = pt(i, 0), Y = y + (own ? r * (cap ? .7 : .5) : r * .3);
             if (!on(x, Y))
@@ -435,10 +435,10 @@ async function order(cmd) { if (!net)
     take(r); }
 /** 얼마나 자주 새로 받을까(ms). 만지는 중이면 자주, 가려져 있으면 드물게 */
 const often = () => { const k = net.speed < 100 ? 4 : 1; return document.hidden ? 240000 / k : performance.now() - touched < 120000 ? 20000 / k : 60000 / k; };
-/** 다음 소식이 오기 전까지 부대를 제 속도로 움직여 보여준다 */
+/** 다음 소식이 오기 전까지 부대를 제 속도로 움직이고, 병력과 자원을 올려 보여준다 */
 function glide(dt) { if (!S || !net)
     return; const d = dt / net.speed, me = S.players[0]; S.t += d; for (let k = 0; k < 3; k++)
-    me.res[k] += me.inc[k] / RULES.hour * d; for (const a of S.armies) {
+    me.res[k] += me.inc[k] / RULES.hour * d; const more = Math.max(0, Math.min(me.limit - me.total, me.rate / 60 * d)); me.pool += more; me.total += more; for (const a of S.armies) {
     const to = a.path[a.i + 1];
     if (a.fight || a.held || to === undefined)
         continue;
@@ -650,7 +650,7 @@ function castle() {
     b.disabled = !!e;
     lab(b, e || `${ERAS[n]} 시대로 올리기`);
     $('cBuy').hidden = p.era < RULES.coin;
-    const m = p.res[2] / RULES.buy, lot = [1000, 100, 10].find(q => m >= q * 1.5) ?? 10;
+    const m = p.res[2] / RULES.buy, lot = [10000, 1000, 100].find(q => m >= q * 1.5) ?? 100;
     for (const k of [0, 1]) {
         const q = $('cB' + k);
         q.dataset.n = String(lot);
@@ -710,9 +710,9 @@ function dockView() {
         h = `<b>${w.place(here(a))}</b> 부대 <b>${num(a.n)}명</b> · ${a.fight || a.held ? '전투 중' : a.back ? '돌아오는 중' : idle(a) ? '이 칸과 옆 6칸을 지켜' : '이동 중'}<br><small>갈 곳을 누르면 움직여. 비율을 낮추면 일부만 보내</small>`;
     else if (sel >= 0) {
         const k = sel === p.capital ? '성채' : b ? BUILD[b] : '빈 땅', n = hold(w, S, sel);
-        h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 1 && S.ready[sel] <= S.t || sel === p.capital ? S.cut[sel] ? '<br>수도와 길이 끊겨서 부대를 못 보내' : `<br>여기서 나라 병력 <b>${num(p.pool)}명</b>을 보낼 수 있어` : ''}${b === 10 && (S.cool[sel] ?? 0) > S.t ? ` · 다음 발까지 ${wait(S.cool[sel] - S.t)}` : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>${n >= 1 ? `쳐들어오면 ${num(n)}명이 지켜` : '지키는 병력이 없어. 1명만 와도 뺏겨'}${ward(S, sel) > 0 ? `. 둘레 ${ward(S, sel)}칸까지 나라 병력이 지켜` : ward(S, sel) === 0 ? '. 자동 수비를 꺼서 이 칸만 지켜' : ''}${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
+        h = `<b>${w.place(sel)}</b> · ${k}${b && S.ready[sel] > S.t ? ` 짓는 중 (${wait(S.ready[sel] - S.t)})` : ''}${b === 3 ? ` · 넣은 병력 <b>${num(S.troops[sel])}명</b>` : ''}${w.horse.has(sel) ? ' · 말' : ''}${b === 1 && S.ready[sel] <= S.t || sel === p.capital ? S.cut[sel] ? '<br>수도와 길이 끊겨서 부대를 못 보내' : `<br>여기서 나라 병력 <b>${num(p.pool)}명</b>을 보낼 수 있어` : ''}${b === 10 && (S.cool[sel] ?? 0) > S.t ? ` · 다음 발까지 ${wait(S.cool[sel] - S.t)}` : ''}${b === 2 ? ` · 땅 ${RULES.farm[w.t[sel]]}칸 몫` : ''}<br><small>${n >= 1 ? `쳐들어오면 ${num(n)}명이 지켜` : `지키는 병력이 없어. ${RULES.unit}명이면 뺏겨`}${ward(S, sel) > 0 ? `. 둘레 ${ward(S, sel)}칸까지 나라 병력이 지켜` : ward(S, sel) === 0 ? '. 자동 수비를 꺼서 이 칸만 지켜' : ''}${b === 4 ? helper(w, S, sel) >= 0 ? '. 성벽이 서 있는 동안 안 다쳐. 탑도 도와줘' : '. 성벽이 서 있는 동안 안 다쳐. 3칸 안에 병력 넣은 탑이 있으면 도와줘' : ''}</small>`;
     }
-    else if ((coach < 1 && running || net && p.lands === 1) && p.pool < 8 && !p.has[6] && !p.has[7] && !working(S, 0))
+    else if ((coach < 1 && running || net && p.lands === 1) && p.pool < 8 * RULES.unit && !p.has[6] && !p.has[7] && !working(S, 0))
         h = '병력은 0명에서 시작해. <b>모이는 동안 건설</b>에서 벌목장과 채석장부터 지어봐';
     else if (coach < 1 && running)
         h = '<b>수도(★)에서 옆 땅으로 끌어봐.</b> 갈 곳을 눌러도 돼. 아래에서 보낼 비율을 골라';
@@ -744,7 +744,7 @@ function dockView() {
     document.body.classList.toggle('building', !calm);
     show('none', !calm || shoot || hopFrom >= 0 || sel >= 0 || !!a || !!way || eye > 0);
     document.querySelectorAll('#kinds button').forEach(q => { const k = +q.dataset.k, m = price(S, 0, k), no = p.era < RULES.need[k], have = count(S, 0, k), most = RULES.max[k][p.era], done = !no && have >= most, em = q.querySelector('em'), ct = no ? '' : `${have}/${most}`; if (em.textContent !== ct)
-        em.textContent = ct; q.classList.toggle('done', done); const cs = no ? ERAS[RULES.need[k]] + '부터' : done ? '꽉 참' : m.map((n, g) => n ? k > 8 ? `<span class="g${g}">${n < 1000 ? n : (n / 1000).toFixed(1).replace('.0', '') + '천'}</span>` : `<span class="g${g}"><i></i><u>${brief(n)}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
+        em.textContent = ct; q.classList.toggle('done', done); const cs = no ? ERAS[RULES.need[k]] + '부터' : done ? '꽉 참' : m.map((n, g) => n ? `<span class="g${g}"${m.every(q => q) ? ` style="margin:0 .5px;--g:${['#f0a869', '#cfdae6', '#ffd23f'][g]}"` : ''}>${m.every(q => q) ? '' : '<i></i>'}<u>${n < 1000 || n >= 10000 ? brief(n) : (n / 1000).toFixed(1).replace('.0', '') + '천'}</u></span>` : '').join(''), sm = q.querySelector('small'); if (sm.dataset.h !== cs) {
         sm.dataset.h = cs;
         sm.innerHTML = cs;
     } q.setAttribute('aria-label', `${BUILD[k]}, ${no ? cs : `${have}/${most}개, ${done ? cs : cost2(m)}`}`); q.disabled = no; q.setAttribute('aria-pressed', String(mode2 === k)); q.classList.toggle('poor', !done && !!lack(p, m)); });
@@ -755,7 +755,7 @@ function dockView() {
 /** 화면에 적을 남의 땅 값. 반 초마다 새로 센다 */
 const tags = new Map(), toBreak = (c) => { let v = tags.get(c); if (v === undefined)
     tags.set(c, v = cost(c)); return v; };
-const cost = (c) => { const l = w.adj[c].filter(j => S.owner[j] !== S.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(1, (hold(w, S, c, undefined, 0) - .05) * Math.min(...a.map(j => guard(w, S, c, j))))); };
+const cost = (c) => { const l = w.adj[c].filter(j => S.owner[j] !== S.owner[c]), a = l.length ? l : w.adj[c]; return Math.ceil(Math.max(RULES.unit, (hold(w, S, c, undefined, 0) - .05) * Math.min(...a.map(j => guard(w, S, c, j))))); };
 /** 한 번에 보낼 곳마다의 길. 처음 칸은 모두 막사나 수도, 또는 고른 부대가 있는 칸 */
 let ways = [];
 /** 갈 길이 없는 남의 땅을 눌렀을 때 그 나라. 동맹은 신청할 수 있게 */
@@ -901,7 +901,7 @@ function extend(to) { if (!draw || to < 0 || w.t[to] === 2)
         else
             draw.push(i);
     } }
-const fast = (a, b, skip = -1) => route(w, a, b, i => i !== skip, i => { const o = seen.has(i) ? S.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 && !friend(S, 0, o) ? .6 + S.troops[i] * .03 + (S.bld[i] === 4 ? 8 : 0) : 0; }, i => isPort(S, 0, i)), voyage = (p, to) => { const v = [...w.sail[p]].sort((a, b) => Math.hypot(w.x[a] - w.x[to], w.y[a] - w.y[to]) - Math.hypot(w.x[b] - w.x[to], w.y[b] - w.y[to]))[0], q = v === undefined ? null : fast(v, to, p); return q && [p, ...q]; };
+const fast = (a, b, skip = -1) => route(w, a, b, i => i !== skip, i => { const o = seen.has(i) ? S.owner[i] : -1; return o === 0 ? -.3 * RULES.step[w.t[i]] : o > 0 && !friend(S, 0, o) ? .6 + S.troops[i] / RULES.unit * .03 + (S.bld[i] === 4 ? 8 : 0) : 0; }, i => isPort(S, 0, i)), voyage = (p, to) => { const v = [...w.sail[p]].sort((a, b) => Math.hypot(w.x[a] - w.x[to], w.y[a] - w.y[to]) - Math.hypot(w.x[b] - w.x[to], w.y[b] - w.y[to]))[0], q = v === undefined ? null : fast(v, to, p); return q && [p, ...q]; };
 /** 길마다 똑같이 나눠서 보낸다. 부대를 골랐으면 그 부대에서, 아니면 나라 병력에서 */
 function go(list) {
     if (!S || !list.length)

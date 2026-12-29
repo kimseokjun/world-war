@@ -1,31 +1,32 @@
 /** 육각형 모드 규칙. 화면과 분리돼 있어서 나중에 서버에서도 그대로 돌린다 */
 export const RULES = {
+    unit: 25, // 병력과 자원 숫자의 크기. 병력, 자원, 값이 모두 이 배수로 커져서 균형은 그대로다
     pace: .54, // 평지 한 칸을 가는 초. 24시간 서버에서는 이 값만 키운다
     step: [1, 1.7, 0, 1.3, 1.2], // 지형별 이동 시간 배수: 평지, 언덕, 높은 산(못 감), 숲, 사막
     river: 1.2, sea: 8, sail: .5, own: .6, foe: 3.5,
     guard: [1, 1.35, 1, 1.15, 1], riverGuard: 1.25, seaGuard: 1.5, capGuard: 1.4, cut: .7,
-    hit: .2, bite: 1.5, shot: .08, // 싸움은 1대1로 같이 줄어든다. 초당 줄어드는 인원(맞붙은 인원의 비율, 고정), 성벽 위에서 쏘는 비율
+    hit: .2, bite: 37.5, shot: .08, // 싸움은 1대1로 같이 줄어든다. 초당 줄어드는 인원(맞붙은 인원의 비율, 고정), 성벽 위에서 쏘는 비율
     toll: [10, .7], // 내 땅이 늘수록 빈 땅에 병력이 더 든다: (1 + 땅/앞)^뒤 배
-    wild: [2, 7], // 주인 없는 땅을 지키는 병력(최소, 최대)
-    start: 0, base: 150, land: 15, curve: .8, grow: .105, growBase: 15, pause: 30,
+    wild: [50, 175], // 주인 없는 땅을 지키는 병력(최소, 최대)
+    start: 0, base: 3750, land: 375, curve: .8, grow: .42, growBase: 1500, pause: 30,
     // 안 내보낸 나라 병력은 성채와 건물 둘레만 통째로 지킨다(성채, 막사, 성벽, 그 외 건물이 지키는 거리). 끊긴 땅은 cutHold만큼만
     ward: [3, 3, 2, 1], cutHold: .3,
     hour: 24, // 자원과 건물 값을 정할 때 쓰는 단위(게임 시간 초). 온라인에서는 실제 30분이다
     // 건물 값 [목재, 석재, 금], 짓는 초, 지을 수 있는 시대. 막사, 농장, 수비탑, 성벽, 시장, 벌목장, 채석장, 항구, 비행장, 미사일 기지. 지을 때마다 more만큼 비싸진다(성벽은 늘 같다)
-    cost: [[0, 0, 0], [60, 30, 0], [40, 10, 0], [40, 60, 20], [20, 30, 0], [50, 50, 0], [0, 30, 0], [30, 0, 0], [80, 40, 0], [400, 400, 300], [0, 1500, 2000]], time: [0, 15, 10, 15, 8, 12, 8, 8, 15, 20, 24], need: [0, 0, 1, 2, 1, 2, 0, 0, 3, 6, 7], more: .2, crew: 2, // crew: 한 나라가 동시에 지을 수 있는 수
+    cost: [[0, 0, 0], [1500, 750, 0], [1000, 250, 0], [1000, 1500, 500], [500, 750, 0], [1250, 1250, 0], [0, 750, 0], [750, 0, 0], [2000, 1000, 0], [10000, 10000, 7500], [0, 37500, 50000]], time: [0, 15, 10, 15, 8, 12, 8, 8, 15, 20, 24], need: [0, 0, 1, 2, 1, 2, 0, 0, 3, 6, 7], more: .2, crew: 2, // crew: 한 나라가 동시에 지을 수 있는 수
     // 시대마다 지을 수 있는 건물 수(위와 같은 차례). 뺏은 건물도 세지만, 넘쳐도 그대로 쓴다
     max: [[], [1, 2, 3, 4, 5, 7, 9, 12], [0, 2, 4, 6, 8, 10, 13, 16], [0, 0, 3, 5, 8, 11, 15, 20], [0, 8, 12, 18, 25, 35, 45, 60], [0, 0, 3, 5, 7, 9, 12, 15], [2, 4, 6, 8, 10, 12, 15, 18], [2, 4, 6, 8, 10, 12, 15, 18], [0, 0, 0, 1, 2, 3, 4, 6], [0, 0, 0, 0, 0, 0, 2, 4], [0, 0, 0, 0, 0, 0, 0, 3]],
     // 공수: 닿는 칸 수, 한 칸을 나는 초, 내리면서 싸울 때 더 잃는 배수. 미사일: 닿는 칸 수, 날아가는 초, 다시 쏠 때까지, 맞은 칸과 옆 칸이 잃는 몫, 한 발 값
-    air: [20, .1, 1.25], shell: [30, .8, 48], blast: [.7, .35], shot1: [0, 1500, 2000], safe: 288, seats: 23, pact: [2, 48], // 동맹 수와, 깬 뒤 끝날 때까지의 초
+    air: [20, .1, 1.25], shell: [30, .8, 48], blast: [.7, .35], shot1: [0, 37500, 50000], safe: 288, seats: 23, pact: [2, 48], // 동맹 수와, 깬 뒤 끝날 때까지의 초
     // 늦게 온 사람을 지켜주는 초, 한 서버에 있을 수 있는 나라 수(색이 24개라서)
     far: 8,
-    keep: 10, work: 10, town: 5, yield: [[0, 0, 1], [0, 1, 0], [0, 0, 0], [1, 0, 0], [0, 0, .5]], coin: 2, stock: [100, 60, 0], buy: 2, loot: .5, // 1시간마다: 성채, 전용 건물, 도시 금, 지형별 땅 한 칸. 금이 나오는 시대, 처음 자원, 목재·석재 1을 사는 금, 성채를 뺏으면 가져가는 몫
+    keep: 1000, work: 1000, town: 500, yield: [[0, 0, 100], [0, 100, 0], [0, 0, 0], [100, 0, 0], [0, 0, 50]], coin: 2, stock: [2500, 1500, 0], buy: 2, loot: .5, // 1시간마다: 성채, 전용 건물, 도시 금, 지형별 땅 한 칸. 금이 나오는 시대, 처음 자원, 목재·석재 1을 사는 금, 성채를 뺏으면 가져가는 몫
     // 성채를 올리는 값과 시간(시간 단위)
-    era: [[0, 0, 0, 0], [200, 100, 0, 1], [700, 500, 0, 2], [1800, 1800, 1200, 3], [4000, 5000, 4000, 5], [9000, 11000, 12000, 7], [16000, 20000, 28000, 9], [28000, 36000, 55000, 12]],
+    era: [[0, 0, 0, 0], [5000, 2500, 0, 1], [17500, 12500, 0, 2], [45000, 45000, 30000, 3], [100000, 125000, 100000, 5], [225000, 275000, 300000, 7], [400000, 500000, 700000, 9], [700000, 900000, 1375000, 12]],
     iron: .1, stoneWall: 2, cannon: 4, rail: .5, horse: .05, horseMax: .2, // 철기: 공격 때 덜 잃는 몫, 중세: 성벽 배수, 화약: 탑 사거리, 산업: 내 땅 이동 배수, 말 하나마다 빨라지는 몫
     late: 14 * 576, fade: .03, floor: .2, // 이 시각이 지나면 하루마다 이기는 데 필요한 땅이 줄어든다
-    camp: [4.8, .0048], farm: [8, 5, 0, 6, 3], dry: 1, // 막사가 분당 더 내는 병력(고정, 한도 비율), 농장 하나가 땅 몇 칸 몫을 하는지(지형별), 사막의 주인 없는 땅을 지키는 병력 배수
-    range: 3, arrow: [.5, .02, 500], // 수비탑 사거리(칸), 초당 피해: 고정, 넣은 1명당, 세는 최대 인원
+    camp: [480, .0192], farm: [8, 5, 0, 6, 3], dry: 1, // 막사가 분당 더 내는 병력(고정, 한도 비율), 농장 하나가 땅 몇 칸 몫을 하는지(지형별), 사막의 주인 없는 땅을 지키는 병력 배수
+    range: 3, arrow: [12.5, .02, 12500], // 수비탑 사거리(칸), 초당 피해: 고정, 넣은 1명당, 세는 최대 인원
     wallHp: 900, chip: [2, .7], mendWall: 15, share: .5, // 성벽(서 있는 동안 안쪽은 안 다친다): 튼튼함, 부수는 힘(고정, 인원의 거듭제곱), 초당 수리, 탑에서 도우러 나오는 비율
     goal: .6, retreat: .15, level: [.55, .72, 1],
 };
@@ -243,7 +244,7 @@ export const rand = (s) => { s.seed = (s.seed * 48271) % 2147483647; return s.se
 const NAMES = ['청람', '백야', '황원', '자운', '설국', '흑요', '송림', '단풍', '은하', '비취', '노을', '서리', '해일', '새벽', '구름', '모래'];
 /** start가 배열이면 여러 사람이 각자 고른 칸에서 시작한다 */
 export function newGame(w, start, name, seed, level, foes = 11) {
-    const s = { t: 0, seed: seed % 2147483646 + 1, owner: Array(w.n).fill(-1), troops: Array(w.n).fill(0), cut: Array(w.n).fill(false), players: [], armies: [], next: 1, winner: -1, level, ev: [], dirty: true, bld: Array(w.n).fill(0), ready: Array(w.n).fill(0), worn: {}, lent: {}, towers: [], camps: [], ports: [], fields: [], miss: [], cool: {}, shots: [] };
+    const s = { unit: RULES.unit, t: 0, seed: seed % 2147483646 + 1, owner: Array(w.n).fill(-1), troops: Array(w.n).fill(0), cut: Array(w.n).fill(false), players: [], armies: [], next: 1, winner: -1, level, ev: [], dirty: true, bld: Array(w.n).fill(0), ready: Array(w.n).fill(0), worn: {}, lent: {}, towers: [], camps: [], ports: [], fields: [], miss: [], cool: {}, shots: [] };
     // 주인 없는 땅에도 지키는 병력이 있다. 험한 땅일수록 많고, 도시가 있던 칸은 두 배
     const lump = Array.from({ length: 40 }, () => { const c = Math.floor(rand(s) * w.n); return [w.x[c], w.y[c], rand(s)]; });
     for (let i = 0; i < w.n; i++)
@@ -469,7 +470,7 @@ export const count = (s, o, k) => { let n = 0; s.bld.forEach((b, i) => { if (b =
     n++; }); return n; };
 export const price = (s, o, k) => RULES.cost[k].map(n => Math.round(n * (k === 4 ? 1 : 1 + RULES.more * count(s, o, k))));
 /** 모자란 자원을 글로. 넉넉하면 빈 글자 */
-export const lack = (p, c) => { const l = GOODS.map((g, i) => p.res[i] + 1e-6 < c[i] ? `${g} ${Math.ceil(c[i] - p.res[i])}` : '').filter(q => q); return l.length ? `${l.join(', ')} 모자라` : ''; };
+export const lack = (p, c) => { const l = GOODS.map((g, i) => p.res[i] + 1e-6 < c[i] ? `${g} ${Math.ceil(c[i] - p.res[i]).toLocaleString('ko-KR')}` : '').filter(q => q); return l.length ? `${l.join(', ')} 모자라` : ''; };
 const pay = (p, c) => { for (let i = 0; i < 3; i++)
     p.res[i] -= c[i]; };
 /** 동시에 지을 수 있는 수(나중에 장인을 사면 crew가 늘어난다)와 지금 짓고 있는 수 */
@@ -514,6 +515,26 @@ export function trade(s, o, k, n) { const p = s.players[o]; if (s.winner >= 0 ||
 export const goalNow = (w, t) => t <= RULES.late ? w.goal : Math.ceil(w.land * Math.max(RULES.floor, RULES.goal - RULES.fade * (t - RULES.late) / (24 * RULES.hour)));
 /** 예전 규칙으로 저장된 판에 새 값을 채운다 */
 export function mend(s) {
+    const up = RULES.unit / (s.unit ?? 1);
+    if (up !== 1) {
+        s.unit = RULES.unit;
+        s.troops = s.troops.map(n => n * up);
+        for (const p of s.players) {
+            p.pool *= up;
+            if (p.res)
+                p.res = p.res.map(n => n * up);
+        }
+        for (const a of s.armies)
+            a.n *= up;
+        for (const k in s.lent) {
+            const l = s.lent[k];
+            l.n *= up;
+            l.own *= up;
+            l.pool *= up;
+            l.help *= up;
+        }
+        s.dirty = true;
+    }
     if (!s.ports) {
         s.ports = [];
         s.dirty = true;
@@ -751,7 +772,7 @@ function take(w, s, c, o) {
     let best = -1, top = -1;
     for (let i = 0; i < w.n; i++)
         if (s.owner[i] === was) {
-            const q = (s.bld[i] === 1 ? 20 : 0) + (s.bld[i] === 3 ? s.troops[i] * .05 : 0) + w.adj[i].filter(j => s.owner[j] === was).length + (s.bld[i] === 0 ? .5 : 0);
+            const q = (s.bld[i] === 1 ? 20 : 0) + (s.bld[i] === 3 ? s.troops[i] / RULES.unit * .05 : 0) + w.adj[i].filter(j => s.owner[j] === was).length + (s.bld[i] === 0 ? .5 : 0);
             if (q > top) {
                 top = q;
                 best = i;
@@ -804,7 +825,7 @@ export function forecast(w, s, me, q, n, see) {
             const fresh = !used.has(-1 - o), g = ok ? hold(w, s, c, used, me, won++) : (RULES.wild[0] + RULES.wild[1]) / 2, gd = (ok ? guard(w, s, c, q[k - 1], me) : 1) * (air ? RULES.air[2] : 1);
             let f = 0, in2 = g;
             if (ok && walled(s, c)) {
-                f = (s.worn[c] ?? tough(s, c)) / (RULES.chip[0] + m ** RULES.chip[1]) / ram(s, me);
+                f = (s.worn[c] ?? tough(s, c)) / (RULES.chip[0] + (m / RULES.unit) ** RULES.chip[1]) / ram(s, me);
                 m -= ((g - (fresh ? share(s, c) : 0)) * RULES.shot + RULES.bite) * f;
                 in2 = s.troops[c] + (fresh ? share(s, c) : 0);
                 if (m < 1)
@@ -816,7 +837,7 @@ export function forecast(w, s, me, q, n, see) {
             }
             d += f;
             if (o >= 0)
-                m -= Math.max(0, 1 - g * gd);
+                m -= Math.max(0, RULES.unit - g * gd);
         }
         for (const g of guns)
             if ((w.wide(g).get(air ? c : q[k - 1]) ?? 9) <= range(s, s.owner[g]))
@@ -903,7 +924,7 @@ export function step(w, s, dt) {
             busy.add(to);
             if (walled(s, to)) {
                 const e = to;
-                s.worn[e] = (s.worn[e] ?? tough(s, e)) - (RULES.chip[0] + a.n ** RULES.chip[1]) * ram(s, a.o) * dt;
+                s.worn[e] = (s.worn[e] ?? tough(s, e)) - (RULES.chip[0] + (a.n / RULES.unit) ** RULES.chip[1]) * ram(s, a.o) * dt;
                 hitWall.add(e);
                 if (s.worn[e] <= 0) {
                     delete s.worn[e];
@@ -1030,7 +1051,7 @@ export function step(w, s, dt) {
             continue;
         }
         if (o !== a.o && !friend(s, a.o, o)) {
-            const pay = o < 0 ? 0 : Math.max(0, 1 - (s.lent[to]?.n ?? 0));
+            const pay = o < 0 ? 0 : Math.max(0, RULES.unit - (s.lent[to]?.n ?? 0));
             if (a.n <= pay) {
                 if (c < w.n)
                     rest(s, a, c);

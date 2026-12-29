@@ -1,7 +1,7 @@
 // 입체 지형. 게임 상태를 읽어 그리기만 하고 규칙은 모른다. 길이 단위는 km (x 동쪽, y 남쪽, h 위쪽)
 // @ts-ignore 타입 없는 라이브러리
 import * as T3 from './three.module.min.js';
-import { here, span } from './engine.js';
+import { RULES, here, span } from './engine.js';
 const THREE = T3;
 THREE.ColorManagement.enabled = false;
 const FOV = 32, RAD = Math.PI / 180;
@@ -481,7 +481,7 @@ export class View {
                 const f = here(q), g = q.path[q.i + 1];
                 if (g === undefined || fog && q.o && !vis.has(f) && !vis.has(g))
                     continue;
-                const k = Math.min(1, q.p), x = w.x[f] + (w.x[g] - w.x[f]) * k, y = w.y[f] + (w.y[g] - w.y[f]) * k, a = Math.atan2(w.x[g] - w.x[f], w.y[g] - w.y[f]), v = pal[q.o], m = q.n >= 150 ? 3 : q.n >= 50 ? 2 : 1;
+                const k = Math.min(1, q.p), x = w.x[f] + (w.x[g] - w.x[f]) * k, y = w.y[f] + (w.y[g] - w.y[f]) * k, a = Math.atan2(w.x[g] - w.x[f], w.y[g] - w.y[f]), v = pal[q.o], m = q.n >= 150 * RULES.unit ? 3 : q.n >= 50 * RULES.unit ? 2 : 1;
                 for (let i = 0; i < m; i++) {
                     const z = 6.4 * big, d = i ? (i % 2 ? 1 : -1) * 4.4 * z : 0, e = i ? -3 * z : 0;
                     o.position.set(x + Math.cos(a) * d + Math.sin(a) * e, this.lift(k, 60), y - Math.sin(a) * d + Math.cos(a) * e);
@@ -541,12 +541,12 @@ export class View {
         const n = [0, 0, 0, 0], kind = (p) => { const e = s.players[p].era; return e < 2 ? 0 : e < 5 ? 1 : e < 7 ? 2 : 3; };
         const big = Math.max(1, Math.min(2.4, 1.15 / c.z)), put = (x, y, h, a, p, k) => { const u = kind(p), m = this.units[u]; if (n[u] >= 1500)
             return; o.position.set(x, h, y); o.scale.setScalar(k); o.rotation.set(0, a, 0); o.updateMatrix(); m.setMatrixAt(n[u], o.matrix); const v = pal[p]; m.setColorAt(n[u]++, col.setRGB(v.x, v.y, v.z)); };
-        const squad = (x, y, h, a, p, q) => { const tk = kind(p) === 3, k = Math.ceil((q >= 400 ? 6 : q >= 150 ? 5 : q >= 60 ? 4 : q >= 25 ? 3 : q >= 8 ? 2 : 1) / (tk ? 2 : 1)), sz = (tk ? 6.4 : 5.6) * big; for (let i = 0; i < k; i++) {
+        const squad = (x, y, h, a, p, men) => { const q = men / RULES.unit, tk = kind(p) === 3, k = Math.ceil((q >= 400 ? 6 : q >= 150 ? 5 : q >= 60 ? 4 : q >= 25 ? 3 : q >= 8 ? 2 : 1) / (tk ? 2 : 1)), sz = (tk ? 6.4 : 5.6) * big; for (let i = 0; i < k; i++) {
             const r = Math.floor(i / 3), l = Math.min(3, k - r * 3), f = (i % 3 - (l - 1) / 2) * (tk ? 2.5 : 1.5) * sz, b = (r - .3) * 1.7 * sz;
             put(x + Math.cos(a) * f + Math.sin(a) * b, y - Math.sin(a) * f + Math.cos(a) * b, h, a, p, sz);
         } };
         // 배: 병력이 많으면 여러 척. 물결에 조금씩 흔들린다
-        const b = [0, 0, 0], fleet = (x, y, a, p, q, id) => { const e = s.players[p].era, u = e >= 6 ? 2 : e >= 5 ? 1 : 0, m = this.ships[u], k = q >= 300 ? 4 : q >= 120 ? 3 : q >= 40 ? 2 : 1, z = 9.4 * big, v = pal[p]; for (let i = 0; i < k && b[u] < 400; i++) {
+        const b = [0, 0, 0], fleet = (x, y, a, p, men, id) => { const q = men / RULES.unit, e = s.players[p].era, u = e >= 6 ? 2 : e >= 5 ? 1 : 0, m = this.ships[u], k = q >= 300 ? 4 : q >= 120 ? 3 : q >= 40 ? 2 : 1, z = 9.4 * big, v = pal[p]; for (let i = 0; i < k && b[u] < 400; i++) {
             const f = (i % 2 ? 1 : i ? -1 : 0) * 2.1 * z * (i === 3 ? 0 : 1), r = i === 3 ? -3 * z : i ? -1.5 * z : 0, t = this.u.uT.value * 1.6 + id + i;
             o.position.set(x + Math.cos(a) * f + Math.sin(a) * r, .2 + Math.sin(t) * .5, y - Math.sin(a) * f + Math.cos(a) * r);
             o.scale.setScalar(z);
@@ -557,7 +557,7 @@ export class View {
         } };
         const mx = this.W / c.z * .75, my = this.H / c.z * 1.1, inn = (i) => Math.abs(w.x[i] - c.x) < mx && Math.abs(w.y[i] - c.y) < my;
         if (s && c.z > .45) {
-            s.owner.forEach((p, i) => { if (p >= 0 && s.troops[i] >= 3 && inn(i) && (!fog || vis.has(i))) {
+            s.owner.forEach((p, i) => { if (p >= 0 && s.troops[i] >= 3 * RULES.unit && inn(i) && (!fog || vis.has(i))) {
                 const cap = s.players[p].capital === i;
                 squad(w.x[i], w.y[i] + (cap || s.bld[i] === 3 ? 16 : 4), this.hgt[i], 0, p, s.troops[i]);
             } });

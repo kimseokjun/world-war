@@ -218,7 +218,7 @@ export function act(w, s, o, m) {
         return e;
     }
     if (m.k === 'buy') {
-        if (!(m.n === 10 || m.n === 100 || m.n === 1000))
+        if (!(m.n === 100 || m.n === 1000 || m.n === 10000))
             return '살 수 없는 양이야';
         return trade(s, o, m.b, m.n) ? '' : `금이 모자라거나 아직 ${ERAS[RULES.coin]} 시대가 아니야`;
     }
@@ -323,21 +323,21 @@ const f1 = (n) => Math.round(n * 10) / 10, f3 = (n) => Math.round(n * 1000) / 10
 /** 화면에 보낼 것. 안개가 없어서 땅과 부대는 다 보이고, 받는 사람이 늘 0번이 되도록 번호를 바꾼다. o가 -1이면 아직 안 들어온 구경꾼 */
 export function peek(w, s, o) {
     const id = (i) => o < 0 ? i + 1 : i === o ? 0 : i === 0 ? o : i;
-    // 땅 주인은 한 칸에 한 글자(고립은 대문자), 주인 없는 땅의 병력도 한 글자
+    // 땅 주인은 한 칸에 한 글자(고립은 대문자), 주인 없는 땅의 병력은 두 글자
     let own = '', wild = '';
     const mil = [], blds = [], worn = [];
     for (let i = 0; i < w.n; i++) {
         const v = s.owner[i];
         own += v < 0 ? '.' : String.fromCharCode((s.cut[i] ? 65 : 97) + id(v));
-        wild += v < 0 ? Math.min(35, Math.round(s.troops[i])).toString(36) : '.';
-        if (v >= 0 ? s.troops[i] > .01 : Math.abs(s.troops[i] - Math.round(s.troops[i])) > .04 || s.troops[i] > 35)
+        wild += v < 0 ? Math.min(1295, Math.round(s.troops[i])).toString(36).padStart(2, '0') : '..';
+        if (v >= 0 ? s.troops[i] > .01 : Math.abs(s.troops[i] - Math.round(s.troops[i])) > .04 || s.troops[i] > 1295)
             mil.push([i, f1(s.troops[i])]);
         if (s.bld[i])
             blds.push([i, s.bld[i], f1(s.ready[i])]);
         if (s.worn[i] !== undefined)
             worn.push([i, Math.round(s.worn[i])]);
     }
-    const players = s.players.map(p => { const mine = p.id === o; return { id: id(p.id), name: p.name, kind: p.kind, alive: p.alive, known: true, capital: p.capital, pool: f1(p.pool), lands: p.lands, linked: mine ? p.linked : 0, total: mine ? f1(p.total) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], era: p.era, horse: p.horse, safe: p.safe ? f1(p.safe) : 0, cards: p.cards, still: p.still, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
+    const players = s.players.map(p => { const mine = p.id === o; return { id: id(p.id), name: p.name, kind: p.kind, alive: p.alive, known: true, capital: p.capital, pool: f1(p.pool), lands: p.lands, linked: mine ? p.linked : 0, total: mine ? f1(Math.max(p.total, p.pool)) : 0, limit: mine ? p.limit : 0, rate: mine ? f1(p.rate) : 0, crew: mine ? p.crew : undefined, has: mine ? p.has : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], era: p.era, horse: p.horse, safe: p.safe ? f1(p.safe) : 0, cards: p.cards, still: p.still, up: mine ? f1(p.up) : 0, res: mine ? p.res.map(f1) : [0, 0, 0], inc: mine ? p.inc : [0, 0, 0] }; }).sort((a, b) => a.id - b.id);
     if (o < 0)
         players.unshift({ ...players[0], id: 0, name: '', alive: false, capital: -1, lands: 0, pool: 0 });
     const armies = s.armies.map(a => ({ id: a.id, o: id(a.o), n: f1(a.n), path: a.o === o ? a.path : a.path.slice(a.i, a.i + 2), i: a.o === o ? a.i : 0, p: f3(a.p), fight: a.fight, held: a.held, back: !!a.back && a.o === o, air: !!a.air }));
@@ -368,7 +368,7 @@ export function unpack(w, v) {
     for (let i = 0; i < w.n; i++) {
         const c = v.own.charCodeAt(i);
         if (c === 46)
-            s.troops[i] = parseInt(v.wild[i], 36) || 0;
+            s.troops[i] = parseInt(v.wild.slice(i * 2, i * 2 + 2), 36) || 0;
         else {
             s.cut[i] = c < 97;
             s.owner[i] = c < 97 ? c - 65 : c - 97;
