@@ -724,7 +724,7 @@ function dockView() {
     $('hint').hidden = !h;
     const show = (id, on) => $(id).hidden = !on, calm = !menu && !mode2;
     show('ratio', calm && !shoot);
-    show('fly', calm && !way && !a && fields(S, 0, 9).includes(sel) && hopFrom < 0);
+    show('fly', calm && !!ratio && !way && !a && fields(S, 0, 9).includes(sel) && hopFrom < 0);
     show('fire', calm && !way && !a && fields(S, 0, 10).includes(sel) && !shoot);
     lab($('go'), shoot ? '발사' : '보내기');
     document.querySelectorAll('#ratio button').forEach(q => q.setAttribute('aria-pressed', String(+q.dataset.q === ratio)));
@@ -734,7 +734,7 @@ function dockView() {
     show('late', calm && !shoot && !!net && !a && !!way && !draw && !late);
     show('hours', calm && late);
     show('back', calm && !!a && !a.back && !way);
-    show('put', calm && !way && !a && sel >= 0 && !isBase(S, 0, sel) && (b !== 3 || S.ready[sel] <= S.t));
+    show('put', calm && !!ratio && !way && !a && sel >= 0 && !isBase(S, 0, sel) && (b !== 3 || S.ready[sel] <= S.t));
     lab($('put'), b === 3 ? '넣기' : '보내기');
     show('pull', calm && !way && !a && b === 3 && S.troops[sel] >= 1);
     show('raze', calm && !way && !a && b > 0);
@@ -945,6 +945,19 @@ function go(list) {
     sel = selArmy = hopFrom = -1;
     dirty = true;
 }
+/** 남의 땅이나 빈 땅을 한 줄로 */
+function land(c) { if (!S)
+    return ''; const o = S.owner[c]; return `${w.place(c)} · ${SHAPE[w.t[c]]} · ${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · ${friend(S, 0, o) ? '동맹이라 그냥 지나가' : guarded(S, o) ? '새로 들어와서 보호받는 중' : `뺏으려면 ${cost(c)}명`}`; }
+/** 보낼 비율을 고른다. 고른 것을 또 누르면 풀린다(0). 풀린 동안은 지도를 눌러도 부대가 안 움직이고 건물과 땅만 골라진다 */
+let held = 1;
+function rate(q) { if (q === ratio) {
+    held = q;
+    ratio = 0;
+    clear();
+    say('부대 보내기를 껐어. 비율을 누르면 다시 켜져');
+}
+else
+    ratio = q; dirty = true; board(); }
 /** 갈 곳을 더하거나, 이미 고른 곳이면 뺀다 */
 function aim(c) {
     if (!S || c < 0)
@@ -990,7 +1003,7 @@ function aim(c) {
     if (small())
         $('log').textContent = '';
     if (o !== 0)
-        say(`${w.place(c)} · ${SHAPE[w.t[c]]} · ${o > 0 ? S.players[o].name + (S.bld[c] ? ' ' + BUILD[S.bld[c]] : '') : '주인 없음'} · ${friend(S, 0, o) ? '동맹이라 그냥 지나가' : guarded(S, o) ? '새로 들어와서 보호받는 중' : `뺏으려면 ${cost(c)}명`}`);
+        say(land(c));
 }
 const pts = new Map();
 let mode = '', from = { x: 0, y: 0 }, moved = 0, gap = 0;
@@ -1017,6 +1030,8 @@ cv.onpointerdown = e => {
             mode = 'lay';
         return;
     }
+    if (!ratio)
+        return;
     if (a) {
         mode = 'draw';
         draw = [here(a)];
@@ -1149,6 +1164,21 @@ cv.onpointerup = cv.onpointercancel = e => {
         board();
         return;
     }
+    if (!ratio) {
+        const on = sel === c, o = S.owner[c];
+        clear();
+        if (o === 0) {
+            if (!on)
+                sel = c;
+        }
+        else {
+            eye = net && o > 0 ? o : -1;
+            if (w.t[c] !== 2)
+                say(land(c));
+        }
+        board();
+        return;
+    }
     if (a && !ways.length) {
         const on = selArmy === a.id;
         clear();
@@ -1174,7 +1204,7 @@ $('zi').onclick = () => zoom(1.35);
 $('zo').onclick = () => zoom(1 / 1.35);
 $('zc').onclick = () => { if (S && S.players[0].capital >= 0)
     centre(S.players[0].capital); };
-document.querySelectorAll('#ratio button').forEach(b => b.onclick = () => { ratio = +b.dataset.q; dirty = true; board(); });
+document.querySelectorAll('#ratio button').forEach(b => b.onclick = () => rate(+b.dataset.q));
 $('back').onclick = () => { if (net) {
     order({ k: 'recall', id: selArmy });
     selArmy = -1;
@@ -1289,6 +1319,8 @@ $('mineL').onclick = e => { const d = e.target.closest('button')?.dataset; if (!
     centre(sel, Math.max(cam.z, .8));
 }
 else {
+    if (!ratio)
+        ratio = held;
     selArmy = +d.m;
     const a = S.armies.find(q => q.id === selArmy);
     if (a)
@@ -1340,10 +1372,8 @@ else if (e.code === 'KeyE')
     $('cit').click();
 else if (e.code === 'Enter' && ways.length)
     $('go').click();
-else if (/^Digit[1-4]$/.test(e.code)) {
-    ratio = +e.code[5] / 4;
-    board();
-} };
+else if (/^Digit[1-4]$/.test(e.code))
+    rate(+e.code[5] / 4); };
 document.querySelectorAll('#lv button').forEach(b => b.onclick = () => { level = +b.dataset.l; document.querySelectorAll('#lv button').forEach(q => q.setAttribute('aria-pressed', String(q === b))); });
 function title() { S = null; pick = null; running = false; clear(); met.clear(); pickAt = -1; coach = 0; document.body.classList.add('title'); put('pick', '지도에서 시작할 땅을 눌러줘. 안 고르면 아무 데나 잡아 줘'); $('tCont').hidden = !saved(); whole(); }
 function whole() { cam.x = (lim.a + lim.b) / 2; cam.y = (lim.c + lim.d) / 2; cam.z = Math.min((W - (small() ? 0 : 380)) / (lim.b - lim.a + 300), H / (lim.d - lim.c + 300)); if (!small())
