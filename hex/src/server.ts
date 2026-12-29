@@ -1,14 +1,15 @@
 // 온라인 서버가 받는 요청 처리. 데이터베이스는 q와 tx로만 만지고, 시각은 밖에서 받는다
 import { World, MAPS, tally, mend } from './engine.js';
 import { Online, Cmd, DT, HUMANS, open, spot, run, act, peek, leave, spawn, whySpawn, pack } from './online.js';
+import { Keys, Sub, makeKeys, send, valid } from './push.js';
 type Q = (text: string, args?: unknown[]) => Promise<any[]>;
 export interface Db { q: Q; tx<T>(f: (q: Q) => Promise<T>): Promise<T> }
-export interface Req { a: string; key?: string; name?: string; pw?: string; g?: number; c?: number; cmd?: Cmd }
+export interface Req { a: string; key?: string; name?: string; pw?: string; g?: number; c?: number; cmd?: Cmd; sub?: Sub }
 /** 지도 이름으로 지도를 불러온다 */
 export type Maps = (id: string) => Promise<World>;
 class No extends Error {}
 const no = (t: string): never => { throw new No(t); }, hexes = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map(x => x.toString(16).padStart(2, '0')).join(''), hash = async (t: string) => hexes(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
-const DAY = 864e5, MOST = 5;
+const DAY = 864e5, H = 36e5, MOST = 5;
 export const TICKS = 600;
 const wake = (t: string): Online => { const s: Online = JSON.parse(t); mend(s); return s; };
 /** 실제 시각 now까지 게임을 돌린다. 닫는 시각이 되면 땅이 제일 많은 나라가 이긴다. 돌린 데까지의 시각을 돌려준다 */
@@ -17,11 +18,26 @@ export function advance(w: World, row: { at_ms: number | string; speed: number; 
   if (now >= end && end - to < one && s.winner < 0) { tally(w, s); s.winner = s.players.filter(p => p.alive).sort((a, b) => b.lands - a.lands || b.total - a.total)[0]?.id ?? 99; } // 99: 아무도 없이 끝남
   return to;
 }
+/* ---------- 폰 알림 ---------- */
+async function keys(db: Db): Promise<Keys> { const get = async () => (await db.q("select v from hex.config where k = 'push'"))[0]; let r = await get(); if (!r) { await db.q("insert into hex.config values ('push', $1) on conflict do nothing", [JSON.stringify(await makeKeys())]); r = await get(); } return JSON.parse(r.v); }
+async function buzz(db: Db, l: Sub[], msg: { title: string; body: string; tag: string }, now: number, ttl: number) { if (!l.length) return; const k = await keys(db); await Promise.all(l.map(async s => { if (await send(k, s, msg, now, ttl) === 'gone') await db.q('delete from hex.pushes where endpoint = $1', [s.endpoint]); })); }
+const BAD = ['hit', 'lost', 'crack', 'fall', 'boom', 'ask', 'bye'], NOW = ['fall', 'bye'], QUIET = 3 * 6e4, GAP = H;
+/** 안 보고 있는 사람에게 공격받은 소식을 알린다. 한 시간에 한 번까지, 성채를 뺏겼거나 동맹이 깨졌을 때는 바로 */
+async function alarm(db: Db, maps: Maps, map: string, gid: number, now: number) {
+  const seats = await db.q('select s.u, s.p, s.told, s.seen_ms, s.push_ms, g.at_ms, g.speed from hex.seats s join hex.games g on g.id = s.g where s.g = $1 and s.p >= 0 and s.seen_ms < $2 and exists (select 1 from hex.pushes x where x.u = s.u)', [gid, now - QUIET]); if (!seats.length) return; const w = await maps(map), s: Online = JSON.parse((await db.q('select state from hex.games where id = $1', [gid]))[0].state);
+  for (const q of seats) {
+    const since = Math.max(Number(q.told), s.t - (Number(q.at_ms) - Number(q.seen_ms)) / 1000 / q.speed), l = (s.news[q.p] ?? []).filter(n => n.t > since + .05 && BAD.includes(n.k)); if (!l.length) continue; const top = ['fall', 'bye', 'lost', 'boom', 'crack', 'hit'].map(k => l.findLast(n => n.k === k)).find(n => n) ?? l[l.length - 1]; if (!NOW.includes(top.k) && now - Number(q.push_ms) < GAP) continue;
+    if (!(await db.q('update hex.seats set told = $3, push_ms = $4 where g = $1 and u = $2 and push_ms = $5 returning 1', [gid, q.u, s.t, now, q.push_ms])).length) continue;
+    const who = s.players[top.by]?.name ?? '모르는 나라', at = top.at >= 0 ? w.place(top.at) : '', n = l.reduce((a, b) => a + (b.k === 'lost' ? b.n : 0), 0); await buzz(db, await db.q('select endpoint, p256dh, auth from hex.pushes where u = $1', [q.u]), { ...(({ fall: ['성채를 뺏겼어!', `${who}에게 ${at} 성채를 뺏겼어`], lost: [`${who}에게 땅을 뺏기고 있어`, `${at}${n > 1 ? ` 등 ${n}칸을` : ' 땅을'} 뺏겼어`], boom: ['미사일이 떨어졌어!', `${who}의 미사일이 ${at}에 떨어졌어`], crack: ['공격받고 있어!', `${at} 성벽이 무너졌어`], hit: ['공격받고 있어!', `${who}, ${at} 공격 중`], bye: ['동맹이 깨졌어!', `${who}, 1시간 뒤부터 서로 공격할 수 있어`], ask: ['동맹 신청이 왔어', `${who}, 동맹을 맺자고 해`] } as Record<string, string[]>)[top.k].reduce((o, t, i) => ({ ...o, [i ? 'body' : 'title']: t }), {} as { title: string; body: string })), tag: top.k === 'ask' || top.k === 'bye' ? 'ally' : 'war' }, now, 3600);
+  }
+}
+/** 서버가 열렸다고 알린다. 신청한 사람에게는 자기 서버를, 나머지에게는 1서버가 열릴 때만 */
+async function opened(db: Db, g: { id: number; no: number }, map: string, now: number) { const l = await db.q('select endpoint, p256dh, auth, exists (select 1 from hex.seats s where s.g = $1 and s.u = x.u) as mine from hex.pushes x', [g.id]), nm = MAPS[map]?.[0] ?? ''; await buzz(db, l.filter(x => x.mine), { title: `${nm} 서버가 열렸어!`, body: '신청한 땅에서 시작했어. 지금 들어가 봐', tag: 'open' }, now, 12 * 3600); if (g.no === 1) await buzz(db, l.filter(x => !x.mine), { title: `${nm} 서버가 열렸어!`, body: '원하는 땅을 골라서 시작해 봐', tag: 'open' }, now, 12 * 3600); }
 /** 서버는 만든 사람이 표에 넣을 때만 생긴다. 여는 시각이 된 서버를 시작하고, 자리가 다 찼으면 같은 때 끝나는 서버를 하나 더 만든다 */
 export async function plan(db: Db, maps: Maps, now: number) {
   const l = await db.q("select id, round, no, status, speed, level, map, opens_ms, closes_ms, (select count(*)::int from hex.seats x where x.g = g.id) as n from hex.games g where status <> 'done' and round is not null order by no");
   for (const k of new Set(l.map(g => g.round))) { const a = l.filter(g => g.round === k), z = a[a.length - 1]; if (z.no < MOST && a.every(g => g.n >= HUMANS)) await db.q('insert into hex.games(round, no, speed, level, opens_ms, closes_ms, map) values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing', [k, z.no + 1, z.speed, z.level, z.opens_ms, z.closes_ms, z.map]); }
-  for (const { id, map } of await db.q("select id, map from hex.games where status = 'open' and round is not null and opens_ms <= $1", [now])) { const w = await maps(map); await db.tx(async q => { const [g] = await q("select id, level from hex.games where id = $1 and status = 'open' for update skip locked", [id]); if (g) await begin(q, w, g, now); }); }
+  for (const { id, map } of await db.q("select id, map from hex.games where status = 'open' and round is not null and opens_ms <= $1", [now])) { const w = await maps(map), g = await db.tx(async q => { const [g] = await q("select id, no, level from hex.games where id = $1 and status = 'open' for update skip locked", [id]); if (g) await begin(q, w, g, now); return g; }); if (g) await opened(db, g, map, now); }
 }
 const dice = () => crypto.getRandomValues(new Uint32Array(1))[0];
 async function begin(q: Q, w: World, g: { id: number; level: number }, now: number) {
@@ -39,6 +55,9 @@ async function serve(db: Db, maps: Maps, r: Req, now: number): Promise<object> {
     const key = hexes(crypto.getRandomValues(new Uint8Array(32))); await db.q('delete from hex.sessions where u = $1 and till_ms < $2', [id, now]); await db.q('insert into hex.sessions values ($1, $2, $3)', [await hash(key), id, now + 60 * 864e5]); return { key, name };
   }
   const [me] = await db.q('select u.id, u.name from hex.sessions s join hex.users u on u.id = s.u where s.key = $1 and s.till_ms > $2', [await hash(String(r.key ?? '')), now]); if (!me) no('다시 로그인해줘');
+  if (r.a === 'pushkey') return { pub: (await keys(db)).pub };
+  if (r.a === 'bell') { if (!valid(r.sub)) no('이 기기에서는 알림을 켤 수 없어'); const s = r.sub!; await db.q('insert into hex.pushes(endpoint, u, p256dh, auth) values ($1, $2, $3, $4) on conflict (endpoint) do update set u = $2, p256dh = $3, auth = $4', [s.endpoint, me.id, s.p256dh, s.auth]); await db.q('delete from hex.pushes where u = $1 and endpoint not in (select endpoint from hex.pushes where u = $1 order by made desc limit 5)', [me.id]); await buzz(db, [s], { title: '알림이 켜졌어', body: '서버가 열리거나 공격받으면 여기로 알려줄게', tag: 'hex' }, now, 600); return {}; }
+  if (r.a === 'unbell') { await db.q('delete from hex.pushes where u = $1 and endpoint = $2', [me.id, String(r.sub?.endpoint ?? '')]); return {}; }
   if (r.a === 'logout') { await db.q('delete from hex.sessions where key = $1', [await hash(r.key!)]); return {}; }
   if (r.a === 'list') {
     await plan(db, maps, now); const l = await db.q("select g.id, g.no, g.status, g.map, g.opens_ms, g.closes_ms, m.u is not null as mine, m.p, case when g.status = 'done' then g.state end as state, (select count(*)::int from hex.seats x where x.g = g.id) as people from hex.games g left join hex.seats m on m.g = g.id and m.u = $1 where g.round is not null and (g.status <> 'done' or m.u is not null and g.closes_ms > $2) order by g.opens_ms desc, g.no", [me.id, now - 7 * DAY]);
@@ -75,4 +94,4 @@ const where = async (db: Db, id: number): Promise<string> => { const [g] = await
 async function save(q: Q, id: number, s: Online, at: number) { await q("update hex.games set state = $2, at_ms = $3, status = case when $4 then 'done' else 'on' end, done = case when $4 then coalesce(done, now()) end where id = $1", [id, pack(s), at, s.winner >= 0]); }
 async function lobby(q: Q, id: number, u: number, now: number) { const [g] = await q('select id, no, map, status, opens_ms from hex.games where id = $1', [id]), l = await q('select u.name, s.c, s.u = $2 as me from hex.seats s join hex.users u on u.id = s.u where s.g = $1 order by s.u', [id, u]); if (!g || !l.some(x => x.me)) no('들어가 있지 않은 서버야'); return { g: g.id, map: g.map, on: g.status !== 'open', no: g.no, open: Number(g.opens_ms), left: Number(g.opens_ms) - now, people: l }; }
 /** 1분마다: 여는 시각이 된 서버를 열고, 아무도 안 들어와도 게임을 앞으로 돌린다 */
-export async function tick(db: Db, maps: Maps, now: number) { await plan(db, maps, now); const l = await db.q("select id, map from hex.games where status = 'on'"); let n = 0; for (const { id, map } of l) { const w = await maps(map); await db.tx(async q => { const [g] = await q("select id, speed, at_ms, closes_ms, state from hex.games where id = $1 and status = 'on' for update skip locked", [id]); if (!g) return; const s = wake(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms) || s.winner >= 0) { await save(q, id, s, at); n++; } }); } return { ok: true, n }; }
+export async function tick(db: Db, maps: Maps, now: number) { await plan(db, maps, now); const l = await db.q("select id, map from hex.games where status = 'on'"); let n = 0; for (const { id, map } of l) { const w = await maps(map); await db.tx(async q => { const [g] = await q("select id, speed, at_ms, closes_ms, state from hex.games where id = $1 and status = 'on' for update skip locked", [id]); if (!g) return; const s = wake(g.state), at = advance(w, g, s, now); if (at !== Number(g.at_ms) || s.winner >= 0) { await save(q, id, s, at); n++; } }); await alarm(db, maps, map, id, now); } return { ok: true, n }; }

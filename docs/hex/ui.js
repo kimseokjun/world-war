@@ -361,10 +361,64 @@ function take(r, first = false) {
     board();
 }
 function tale(n) { const at = n.at >= 0 ? w.place(n.at) : '', who = esc(n.who || '모르는 나라'); return { hit: `${who}, ${at} 공격 중!`, lost: `${who}에게 ${at}${n.n > 1 ? ` 등 ${n.n}칸을` : ' 땅을'} 뺏겼어`, gain: `${who}의 땅 ${n.n}칸을 뺏었어`, crack: `${at} 성벽이 무너졌어!`, break: '적의 성벽을 부쉈어', fall: `성채를 ${who}에게 뺏겼어! 모아둔 자원의 절반도 잃었어 (${at})`, took: `${who}의 성채를 뺏고 자원 절반을 가져왔어!`, cap: `성채를 옮겼어 (${at})`, dead: `${who}, 멸망`, win: `${who}의 승리로 끝났어`, boom: `${who}의 미사일이 ${at}에 떨어졌어!`, bang: `미사일이 ${at}에 떨어졌어`, era: `${ERAS[n.b ?? 0]} 시대가 됐어! ${NEWS[n.b ?? 0]}`, rise: `${who}, ${ERAS[n.b ?? 0]} 시대로 갔어`, built: `예약한 ${BUILD[n.b ?? 0]}, ${at}에 짓기 시작했어`, sent: `예약한 부대가 떠났어 (${at})`, stay: `예약한 부대가 못 떠났어 (${at})`, fail: `${at}에 예약한 ${BUILD[n.b ?? 0]}, 지을 수 없게 됐어`, ask: `${who}, 동맹을 신청했어`, ally: `${who}, 이제 동맹이야! 서로 못 치고, 서로 땅을 지나갈 수 있어`, nope: `${who}, 동맹 신청을 거절했어`, bye: `${who}, 동맹을 깼어! ${wait(RULES.pact[1])} 뒤에 끝나`, apart: `${who}, 동맹이 끝났어. 이제 서로 공격할 수 있어` }[n.k] ?? ''; }
+/** 폰 알림: 게임을 꺼놔도 온다. 이 기기에서 켰는지는 브라우저가 기억한다 */
+const canBell = reachable && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, apple = /iPhone|iPad/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches;
+let belled = false;
+const bellT = () => `폰 알림: ${belled ? '켬' : '끔'}`;
+const mine = async () => { const g = await navigator.serviceWorker.getRegistration(); return await g?.pushManager.getSubscription() ?? null; }, flat = (q) => { const j = q.toJSON(); return { endpoint: q.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }; };
+if (canBell)
+    mine().then(q => { belled = !!q && Notification.permission === 'granted'; for (const b of document.querySelectorAll('[data-bell]'))
+        lab(b, bellT()); }).catch(() => { });
+async function bell() {
+    if (busy)
+        return;
+    if (!canBell) {
+        say(apple ? '아이폰은 공유 단추에서 홈 화면에 추가하고, 거기서 열어야 켤 수 있어' : '이 브라우저에서는 폰 알림을 못 켜. 크롬에서 열어 봐', 'b');
+        return;
+    }
+    busy = true;
+    try {
+        if (belled) {
+            const q = await mine();
+            if (q) {
+                await ask('unbell', { sub: flat(q) });
+                await q.unsubscribe();
+            }
+            belled = false;
+            say('폰 알림을 껐어. 이 기기로는 이제 안 가', 'g');
+        }
+        else if (await Notification.requestPermission() !== 'granted')
+            say('브라우저 설정에서 이 사이트의 알림을 허용해줘', 'b');
+        else {
+            const k = await ask('pushkey');
+            if (!k.ok) {
+                say(k.why, 'b');
+                return;
+            }
+            await navigator.serviceWorker.register('sw.js');
+            const g = await navigator.serviceWorker.ready, old = await g.pushManager.getSubscription(), q = old ?? await g.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k.pub }), a = await ask('bell', { sub: flat(q) });
+            if (!a.ok) {
+                await q.unsubscribe();
+                say(a.why, 'b');
+                return;
+            }
+            belled = true;
+            say('폰 알림을 켰어. 확인 알림이 곧 올 거야', 'g');
+        }
+    }
+    catch {
+        say('이 브라우저에서는 알림을 못 켰어. 크롬에서 다시 해봐', 'b');
+    }
+    finally {
+        busy = false;
+        for (const b of document.querySelectorAll('[data-bell]'))
+            lab(b, bellT());
+    }
+}
 /** 다른 창을 보고 있을 때 알린다 */
 function ring(t) { if (!document.hidden)
     return; document.title = '⚔ ' + t; try {
-    if (Notification.permission === 'granted')
+    if (!belled && Notification.permission === 'granted')
         new Notification('육각형 쟁탈전', { body: t });
 }
 catch { /* 알림을 못 띄우는 기기 */ } }
@@ -427,7 +481,7 @@ async function lobbyView(r) {
         return;
     }
     const now = l.now;
-    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => { const wait = g.status === 'open', done = g.status === 'done', can = g.mine || !done && g.people < l.most; return `<li><div><b>${nick(g.open, g.no, g.map)}</b><span>${done ? `끝났어. ${g.win ? '내가 이겼어!' : g.won ? `${esc(g.won)} 승리` : ''}` : wait ? `${left(g.open - now)} 뒤 열려` : `${left(g.till - now)} 뒤 끝나`}</span>${done ? '' : `<span>${wait ? '신청' : '사람'} ${g.people}/${l.most}명${g.mine ? wait ? ', 신청했어' : ', 하는 중이야' : ''}</span>`}</div>${can ? `<button class="bar ${done ? '' : 'go'}" data-a="${g.mine && !wait ? 'open' : wait ? 'enter' : 'scout'}" data-g="${g.id}"><span>${done ? '결과 보기' : wait ? g.mine ? '땅 고르기' : '신청하기' : '들어가기'}</span></button>` : done ? '' : '<span>다 찼어</span>'}</li>`; }).join('')}</ul>` : '<p class="note">지금은 열린 서버가 없어. 새 서버가 열리면 여기에 나와</p><button class="bar wide" data-a="again"><span>새로고침</span></button>'}<button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
+    put('netB', `<p><b>${esc(l.name)}</b>, 어서 와</p>${l.games.length ? `<ul class="who">${l.games.map(g => { const wait = g.status === 'open', done = g.status === 'done', can = g.mine || !done && g.people < l.most; return `<li><div><b>${nick(g.open, g.no, g.map)}</b><span>${done ? `끝났어. ${g.win ? '내가 이겼어!' : g.won ? `${esc(g.won)} 승리` : ''}` : wait ? `${left(g.open - now)} 뒤 열려` : `${left(g.till - now)} 뒤 끝나`}</span>${done ? '' : `<span>${wait ? '신청' : '사람'} ${g.people}/${l.most}명${g.mine ? wait ? ', 신청했어' : ', 하는 중이야' : ''}</span>`}</div>${can ? `<button class="bar ${done ? '' : 'go'}" data-a="${g.mine && !wait ? 'open' : wait ? 'enter' : 'scout'}" data-g="${g.id}"><span>${done ? '결과 보기' : wait ? g.mine ? '땅 고르기' : '신청하기' : '들어가기'}</span></button>` : done ? '' : '<span>다 찼어</span>'}</li>`; }).join('')}</ul>` : '<p class="note">지금은 열린 서버가 없어. 새 서버가 열리면 여기에 나와</p><button class="bar wide" data-a="again"><span>새로고침</span></button>'}<button class="bar wide" data-a="bell" data-bell><span>${bellT()}</span></button><button class="bar wide" data-a="logout"><span>로그아웃</span></button>`);
 }
 $('net').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
@@ -437,6 +491,10 @@ $('net').addEventListener('click', async (e) => {
     if (busy)
         return;
     const a = b.dataset.a, val = (i) => $(i).value;
+    if (a === 'bell') {
+        bell();
+        return;
+    }
     if (a === 'close' || a === 'again') {
         if (pick) {
             pick = null;
@@ -460,7 +518,10 @@ $('net').addEventListener('click', async (e) => {
     }
     busy = true;
     b.setAttribute('disabled', '');
-    const r = a === 'login' || a === 'join' ? await ask(a, { name: val('ln'), pw: val('lp') }) : a === 'enter' || a === 'scout' ? await ask(a, { g: +b.dataset.g }) : a === 'spawn' ? await ask('enter', { g: pick.g, c: pickAt }) : a === 'open' ? { ok: true, g: +b.dataset.g, on: true } : a === 'quit' ? await ask(a, { g: room.g }) : await ask(a);
+    const r = a === 'login' || a === 'join' ? await ask(a, { name: val('ln'), pw: val('lp') }) : a === 'enter' || a === 'scout' ? await ask(a, { g: +b.dataset.g }) : a === 'spawn' ? await ask('enter', { g: pick.g, c: pickAt }) : a === 'open' ? { ok: true, g: +b.dataset.g, on: true } : a === 'quit' ? await ask(a, { g: room.g }) : (a === 'logout' && canBell && await mine().then(async (q) => { if (q) {
+        await ask('unbell', { sub: flat(q) });
+        await q.unsubscribe();
+    } }).catch(() => 0), await ask(a));
     busy = false;
     b.removeAttribute('disabled');
     if (!r.ok) {
@@ -471,8 +532,10 @@ $('net').addEventListener('click', async (e) => {
     }
     if (r.key)
         sign(r.key);
-    if (a === 'logout')
+    if (a === 'logout') {
         sign('');
+        belled = false;
+    }
     if (a === 'quit') {
         room = null;
         pickAt = -1;
@@ -1235,7 +1298,7 @@ else {
 $('pause').onclick = () => { if (net || !S || S.winner >= 0)
     return; running = !running; dirty = true; board(); };
 $('menu').onclick = () => { if (!net)
-    running = false; board(); put('mCode', net?.till ? `${nick(net.open, net.no)}. ${when(net.till)}에 끝나` : ''); $('mBell').hidden = !net || !('Notification' in window) || Notification.permission !== 'default'; $('mQuit').hidden = !net; lab($('mAuto'), `자동 수비: ${auto(S, 0) ? '켬' : '끔'}`); lab($('mNew'), net ? '서버 목록으로' : '그만두고 새로 하기'); $('mn').showModal(); };
+    running = false; board(); put('mCode', net?.till ? `${nick(net.open, net.no)}. ${when(net.till)}에 끝나` : ''); $('mBell').hidden = !signed() || !reachable; lab($('mBell'), bellT()); $('mQuit').hidden = !net; lab($('mAuto'), `자동 수비: ${auto(S, 0) ? '켬' : '끔'}`); lab($('mNew'), net ? '서버 목록으로' : '그만두고 새로 하기'); $('mn').showModal(); };
 $('mAuto').onclick = () => { if (!S)
     return; const on = auto(S, 0) ? 0 : 1, done = () => { if (!S)
     return; lab($('mAuto'), `자동 수비: ${auto(S, 0) ? '켬' : '끔'}`); say(auto(S, 0) ? '자동 수비를 켰어. 건물과 부대가 둘레까지 지켜' : '자동 수비를 껐어. 건물과 부대가 제자리 한 칸만 지켜', 'g'); dirty = true; board(); }; if (net)
@@ -1246,7 +1309,7 @@ else {
     done();
 } };
 $('mGo').onclick = () => { $('mn').close(); running = true; board(); };
-$('mBell').onclick = async () => { const p = await Notification.requestPermission(); $('mBell').hidden = true; say(p === 'granted' ? '이 창이 떠 있는 동안 공격받으면 알려줄게' : '알림이 꺼져 있어'); };
+$('mBell').onclick = () => bell();
 $('mQuit').onclick = async () => { if (!net || !confirm('정말 이 서버에서 나갈까? 내 나라는 사라지고 땅은 빈 땅이 돼. 이 서버에는 다시 못 들어와.'))
     return; const r = await ask('quit', { g: net.g }); $('mn').close(); if (r.ok)
     out();
